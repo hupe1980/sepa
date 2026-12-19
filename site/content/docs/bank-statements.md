@@ -115,17 +115,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for notification in &parse_camt054(&xml)?.notifications {
         for returned in notification.returns() {
-            let detail = returned.first_detail();
-            println!(
-                "{:?}: {:?}",
-                returned.return_reason_code(),
-                detail.and_then(|d| d.return_additional_info.as_deref()),
-            );
+            let Some(reason) = returned.return_reason() else { continue };
+            // "AM04 Insufficient Funds"; a bank-specific code has no name.
+            println!("{reason} {}", reason.name().unwrap_or("(bank-specific)"));
+            if reason.is_customer_decision() {
+                // MD06 refund, MS02 refusal, SL01 debtor block:
+                // do not present this collection again.
+            }
         }
     }
     Ok(())
 }
 ```
+
+`ReasonCode` knows every code in the EPC's reason-code guidance for SDD, SCT,
+SCT Inst and OCT Inst, with its ISO name; anything else stays `ReasonCode::Other`,
+exactly as sent. `return_additional_info` holds the bank's free text.
 
 `is_return()` on an entry checks **every** detail, so a single returned
 collection inside an otherwise-fine batch is still reported.

@@ -101,9 +101,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 point or a general currency minor-unit scale. `IsoDate::new` rejects impossible
 dates at construction.
 
-Message IDs, the creation timestamp and payment dates are caller inputs; choose
-dates with your banking calendar (`IsoDate::plus_days` is calendar arithmetic,
-not banking-day scheduling). The crate never reads the clock: record the
+Message IDs, the creation timestamp and payment dates are caller inputs.
+`IsoDate::plus_days` is calendar arithmetic; `is_target_day()`,
+`next_target_day()` and `plus_target_days()` follow the TARGET closing days
+that SEPA inter-bank dates use. The crate never reads the clock: record the
 creation timestamp with the run, or pass `IsoDateTime::now()` explicitly. The
 same inputs produce the same file byte for byte.
 

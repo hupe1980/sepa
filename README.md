@@ -25,6 +25,7 @@
 | `pain008` | 📤 SEPA Direct Debit — CORE + B2B |
 | `pain007` | 📤 SEPA Direct Debit **reversal** |
 | `pain002` | 📥 Payment Status Report **+ Verification of Payee**, reasons at all three levels |
+| `reason` | Every SEPA reject/return reason code (SDD, SCT, SCT Inst, OCT Inst) with its ISO name and whether the customer chose it |
 | `camt055` | 📤 Payment Cancellation Request — **recall** a file, a group or single transactions |
 | `camt029` | 📥 Resolution of Investigation — the bank's answer to a recall |
 | `camt052` / `camt053` / `camt054` | 📥 Intraday report, end-of-day statement, notifications & returns |
@@ -33,7 +34,7 @@
 | `address` | `PstlAdr` — this library emits structured & hybrid addresses |
 | `reference` | ISO 11649 RF Creditor Reference — validate **and** generate |
 | `party` · `purpose` · `country` · `currency` | Ultimate parties, the two distinct purpose code sets, ISO 3166, ISO 4217 |
-| `date` | `IsoDate` / `IsoDateTime` — validated at construction, `time` interop |
+| `date` | `IsoDate` / `IsoDateTime` — validated at construction, TARGET business days, `time` interop |
 | `validate` · `charset` | EPC rules the XSD does not enforce; the real EPC217-08 conversion table |
 
 ### Coverage, by scheme
@@ -137,8 +138,9 @@ must be resolved separately before posting. Serde cannot restore trusted derived
 detail signing. See [reader contracts](https://hupe1980.github.io/sepa/docs/reader-contracts/).
 
 **Message IDs, creation timestamps and payment dates are caller inputs.** Supply
-durable IDs, record the creation timestamp with the run and choose dates using
-your banking calendar. The crate never reads the clock, so identical inputs give a
+durable IDs, record the creation timestamp with the run and choose dates;
+`IsoDate::is_target_day()` and `plus_target_days()` apply the TARGET closing
+days. The crate never reads the clock, so identical inputs give a
 byte-identical file — a run can be replayed and compared with what it submitted.
 
 **Logs stay free of account numbers.** `Iban` and the readers' `AccountId`
@@ -555,7 +557,7 @@ not the current-version catalogue.
 | Verification of Payee *requests* | Live PSP API integration is outside this crate. DK-profile VoP **results** in pain.002 are parsed. |
 | Extended Remittance Information (EPC092-19) | The ERI option raises `Strd` from one 140-character block to 999 × 280, but binds only PSPs that adhered to it separately — sending it to one that did not is a rejection. The base scheme is what every SEPA PSP accepts. |
 | IBAN → BIC derivation | Needs a licensed, constantly-changing directory. A stale table silently misroutes payments. |
-| Banking-day calendars | `IsoDate::plus_days` is calendar arithmetic and says so. TARGET2 holidays are a policy input. |
+| Bank cut-offs and national holidays | Each bank sets its own. The crate applies only the legal TARGET closing days (`IsoDate::is_target_day`). |
 | Non-euro amounts *outside* OCT Inst | The four SEPA-branded schemes are euro-only; a non-euro amount under one is refused, not emitted. OCT Inst is the EPC's own exception and is supported. `camt` parsing always reports the entry currency. |
 | SEPA Request-To-Pay (SRTP) and SPAA | Both are API schemes. SRTP looks in scope because it uses `pain.013`/`pain.014`, but its inter-SP binding is JSON over REST — there is no XML document to build. |
 

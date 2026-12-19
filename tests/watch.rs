@@ -160,6 +160,24 @@ const WATCH: &[Source] = &[
         reaches: &["src/pain001.rs", "src/currency.rs"],
     },
     Source {
+        id: "ecb-target-guideline",
+        watch_for: "a change to the TARGET closing days (Annex I, Appendix V, point 2); the 2026 consolidations are not yet read",
+        url: "https://eur-lex.europa.eu/eli/guideline/2022/912/oj",
+        pinned: "Guideline (EU) 2022/912 as adopted, with 2024/2616 and 2025/1889 (neither touches points 1-5): closed Sat, Sun, 1 Jan, Good Friday, Easter Monday, 1 May, 25 and 26 Dec",
+        last_verified: "2026-12-19",
+        review_every_days: 180,
+        reaches: &["src/date.rs"],
+    },
+    Source {
+        id: "epc-reason-codes",
+        watch_for: "a new version of the SDD, SCT, SCT Inst or OCT Inst reason-code guidance (usually each November)",
+        url: "https://www.europeanpaymentscouncil.eu/document-library/guidance-documents/guidance-reason-codes-sepa-direct-debit-r-transactions",
+        pinned: "EPC173-14 v8.0 (SDD), EPC135-18 v6.0 (SCT), EPC059-18 v6.0 (SCT Inst), all 28 Nov 2024; EPC237-22 v2.0 (OCT Inst), 6 Nov 2025: 64 distinct codes",
+        last_verified: "2026-12-19",
+        review_every_days: 365,
+        reaches: &["src/reason.rs"],
+    },
+    Source {
         id: "epc-vop",
         watch_for: "EPC VoP inter-PSP revisions; DK pain-code authority is a separate C2PSP profile",
         url: "https://www.europeanpaymentscouncil.eu/what-we-do/epc-payment-schemes/verification-payee",
@@ -257,6 +275,23 @@ fn every_row_is_well_formed_and_points_somewhere_real() {
                 s.id
             );
         }
+    }
+}
+
+/// Every module that encodes published reference data stays on the watch list.
+#[test]
+fn every_reference_data_module_is_watched() {
+    for module in [
+        "src/currency.rs",
+        "src/date.rs",
+        "src/iban.rs",
+        "src/purpose.rs",
+        "src/reason.rs",
+    ] {
+        assert!(
+            WATCH.iter().any(|s| s.reaches.contains(&module)),
+            "{module} encodes published data but no watch row reaches it"
+        );
     }
 }
 

@@ -20,7 +20,8 @@ Review the migration notes before upgrading.
 Default wire versions, emitted output and Rust 1.88 are unchanged. Readers keep
 every reference a bank echoes back, and one matcher answers "is this my
 payment?" for status reports, statement lines and recall answers alike.
-Reported in [#1](https://github.com/hupe1980/sepa/issues/1).
+Reported in [#1](https://github.com/hupe1980/sepa/issues/1). Dates know the
+TARGET closing days, and every SEPA reason code has its ISO name.
 
 > **Migration.** The original-transaction references move into one shared
 > `refs: TransactionRefs` field, and remittance into `remittance: Remittance`:
@@ -32,8 +33,14 @@ Reported in [#1](https://github.com/hupe1980/sepa/issues/1).
 > | `detail.end_to_end_id` / `detail.mandate_id` (camt) | `detail.refs.end_to_end_id` / `detail.refs.mandate_id` |
 > | `detail.reference` (camt, joined `Ustrd`) | `detail.remittance.text()` |
 > | `entry.reference()` | `entry.remittance_text()` |
+> | `sepa::pain002::ReasonCode` | `sepa::ReasonCode` |
+> | `ReasonCode::Ds02` | `ReasonCode::Other("DS02")` (in no SEPA table) |
+> | `detail.return_reason_code: Option<String>` | `detail.return_reason: Option<ReasonCode>` |
+> | `entry.return_reason_code()` → `Option<&str>` | `entry.return_reason()` → `Option<&ReasonCode>` |
 >
-> `entry.end_to_end_id()` and `entry.mandate_id()` are unchanged.
+> `entry.end_to_end_id()` and `entry.mandate_id()` are unchanged. Codes such as
+> `DUPL` or `SL01` that used to read as `ReasonCode::Other` are now named
+> variants; match on `as_code()` if you compared text.
 
 ### Added
 
@@ -59,6 +66,17 @@ Reported in [#1](https://github.com/hupe1980/sepa/issues/1).
 - `Remittance::creditor_reference()` and `CreditorReference::rf()`. `rf()`
   reports a missing `RF` prefix (such as a Belgian `+++…+++` communication)
   separately from a malformed RF reference.
+- **TARGET business days**: `IsoDate::is_target_day()`, `next_target_day()`,
+  `previous_target_day()` and `plus_target_days(n)`. Closed on weekends,
+  1 January, Good Friday, Easter Monday, 1 May, 25 and 26 December, per
+  Guideline (EU) 2022/912, Annex I, Appendix V. No bank cut-off or national
+  holiday is applied.
+- **`sepa::reason`**: `ReasonCode` covers all 64 codes of the EPC reason-code
+  guidance for SDD (EPC173-14 v8.0), SCT (EPC135-18 v6.0), SCT Inst
+  (EPC059-18 v6.0) and OCT Inst (EPC237-22 v2.0). `name()` gives the ISO name
+  ("Insufficient Funds"); `is_customer_decision()` is true for `MD06`, `MS02`
+  and `SL01`, collections the customer refused or reclaimed. pain.002 and
+  camt returns share it.
 - Guide: [Matching reports to payments](https://hupe1980.github.io/sepa/docs/reconciliation/).
 
 ### Fixed
@@ -67,6 +85,8 @@ Reported in [#1](https://github.com/hupe1980/sepa/issues/1).
   accepted.** SWIFT IBAN Registry release 103 (September 2026) changed Brazil
   from `8!n5!n10!n1!a1!c` to `8!c5!n10!n1!c1!c`.
 - Site links between guides no longer drop the `/sepa` base path.
+- `ReasonCode` documentation matched the EPC tables: `MD06` is a refund (not a
+  revocation), `RR04` covers regulatory reasons other than `RR01`–`RR03`.
 - camt `EntryDetail::creditor_id` was always `None`, because it read
   `Refs/CdtrId`, an element that does not exist. It now reads the SEPA creditor
   identifier from `RltdPties/Cdtr`, under the private identification with
@@ -74,6 +94,8 @@ Reported in [#1](https://github.com/hupe1980/sepa/issues/1).
 
 ### Documentation
 
+- `transliterate` states its guarantee: the output is always SEPA text, but
+  length limits and the identifier slash rule still apply.
 - DFÜ-Abkommen Anlage 3 V26.11 (effective 2026-11-15) checked: the GBIC 5
   subsets and the VoP reason codes are unchanged. SEPA pain.001/008 still carry
   no UETR, and this crate's builders never emit one.

@@ -44,7 +44,7 @@
 //!     // or the direction, and neither is ever guessed at.
 //!     match returned.signed_ct() {
 //!         Some(ct) => println!("{ct} ct returned, reason {:?}",
-//!                              returned.return_reason_code()),
+//!                              returned.return_reason().and_then(|r| r.name())),
 //!         None => println!("unresolved entry: amount {:?} direction {:?}",
 //!                          returned.amount.amount_raw, returned.amount.direction_raw),
 //!     }
@@ -283,7 +283,7 @@ pub enum Camt054ParseError {
 /// let doc = parse_camt054(xml)?;
 /// let returned: Vec<_> = doc.notifications[0].returns().collect();
 /// assert_eq!(returned.len(), 1);
-/// assert_eq!(returned[0].return_reason_code(), Some("MD01"));
+/// assert_eq!(returned[0].return_reason(), Some(&sepa::ReasonCode::Md01));
 /// # Ok::<(), sepa::Camt054ParseError>(())
 /// ```
 pub fn parse_camt054(xml: &str) -> Result<Camt054Document, Camt054ParseError> {

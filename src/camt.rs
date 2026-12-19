@@ -798,8 +798,9 @@ pub struct EntryDetail {
     pub counterparty_name: Option<String>,
     /// Counterparty IBAN, exactly as reported (`Debug` masks it).
     pub counterparty_iban: Option<crate::AccountId>,
-    /// ISO 20022 return reason code, when this transaction is a return.
-    pub return_reason_code: Option<String>,
+    /// Why the transaction came back (`RtrInf/Rsn/Cd`, or `Prtry` as
+    /// [`ReasonCode::Other`](crate::ReasonCode::Other)), when it is a return.
+    pub return_reason: Option<crate::ReasonCode>,
     /// `TxDtls/RtrInf/AddtlInf` — the bank's free text about the return.
     pub return_additional_info: Option<String>,
     /// `TxDtls/AddtlTxInf` — the bank's free text about this transaction.
@@ -871,7 +872,7 @@ impl EntryDetail {
     #[inline]
     #[must_use]
     pub const fn is_return(&self) -> bool {
-        self.return_reason_code.is_some()
+        self.return_reason.is_some()
     }
 }
 
@@ -1324,10 +1325,10 @@ impl CashEntry {
         self.first_detail()?.counterparty_iban.as_ref()
     }
 
-    /// Return reason code of the first detail.
+    /// Return reason of the first detail.
     #[must_use]
-    pub fn return_reason_code(&self) -> Option<&str> {
-        self.first_detail()?.return_reason_code.as_deref()
+    pub fn return_reason(&self) -> Option<&crate::ReasonCode> {
+        self.first_detail()?.return_reason.as_ref()
     }
 
     /// Returns `true` if **any** underlying transaction is a return (Rückbuchung).
@@ -1632,10 +1633,10 @@ pub(crate) fn parse_detail(td: &Node, entry: &EntryContext<'_>) -> EntryDetail {
         counterparty_iban: parties
             .and_then(|p| p.text_at(&[acct_tag, "Id", "IBAN"]))
             .map(crate::AccountId::from),
-        return_reason_code: td
+        return_reason: td
             .path(&["RtrInf", "Rsn"])
             .and_then(Node::code)
-            .map(str::to_owned),
+            .map(crate::ReasonCode::from_code),
         return_additional_info: td.text_at(&["RtrInf", "AddtlInf"]).map(str::to_owned),
         additional_info: td.text_of("AddtlTxInf").map(str::to_owned),
         charges: Charges::parse(td),
@@ -2088,7 +2089,7 @@ mod tests {
             e.details[0].additional_info.as_deref(),
             Some("Kundennummer 4711")
         );
-        assert_eq!(e.details[0].return_reason_code.as_deref(), Some("AM04"));
+        assert_eq!(e.details[0].return_reason, Some(crate::ReasonCode::Am04));
         assert_eq!(
             e.details[0].return_additional_info.as_deref(),
             Some("Konto nicht gedeckt")

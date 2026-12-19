@@ -68,6 +68,7 @@ fuzz_target!(|data: &[u8]| {
                     .map(|s| (s.verification(), s.is_verification()));
                 let _ = tx.additional_info.len();
                 check_references(&tx.refs, &tx.remittance);
+                tx.reason_codes.iter().for_each(check_reason);
                 let _ = (tx.original_execution_date(), tx.original_collection_date());
             }
         }
@@ -124,6 +125,7 @@ fuzz_target!(|data: &[u8]| {
 
                 for detail in &entry.details {
                     check_references(&detail.refs, &detail.remittance);
+                    detail.return_reason.iter().for_each(check_reason);
                     // A detail is the one level with a *weaker* invariant, and
                     // deliberately so: a sole detail with no itemised amount
                     // inherits the entry's, which is safe precisely because
@@ -239,6 +241,19 @@ fn assert_indicator(indicator: Option<sepa::CreditDebitIndicator>, raw: Option<&
 /// Invariants every reader's reference and remittance records keep, whatever
 /// the input: a reference set never contradicts itself, a reported key is
 /// never empty, and the joined remittance text is exactly its lines.
+/// A reason code is the bank's text, unchanged, and has a name exactly when
+/// it is one of the EPC codes.
+fn check_reason(reason: &sepa::ReasonCode) {
+    let text = reason.as_code();
+    let reparsed: sepa::ReasonCode = text.parse().unwrap();
+    assert_eq!(&reparsed, reason, "reason code text does not round-trip");
+    assert_eq!(
+        reason.name().is_some(),
+        !matches!(reason, sepa::ReasonCode::Other(_)),
+        "a known code without a name, or an unknown one with a name"
+    );
+}
+
 fn check_references(refs: &sepa::TransactionRefs, remittance: &sepa::Remittance) {
     assert!(
         !matches!(refs.matches(refs), sepa::RefMatch::Conflict(_)),

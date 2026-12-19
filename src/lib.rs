@@ -176,8 +176,8 @@
 //! a safe default. `MsgId` is the key a bank de-duplicates submissions by, so
 //! it has to come from a sequence that survives a restart. `ReqdExctnDt` and
 //! `ReqdColltnDt` are the day money leaves an account, which depends on the
-//! scheme, the sequence type, TARGET2 and the bank's cut-off — a
-//! banking-calendar question this crate cannot answer.
+//! scheme, the sequence type and the bank's cut-off. The crate supplies only
+//! the legal TARGET closing days ([`IsoDate::is_target_day`]).
 //!
 //! The creation timestamp (`GrpHdr/CreDtTm`, `Assgnmt/CreDtTm`) is a
 //! constructor argument too. The crate never reads the clock on its own, so
@@ -373,6 +373,7 @@ pub mod pain007;
 pub mod pain008;
 pub mod party;
 pub mod purpose;
+pub mod reason;
 pub mod reconcile;
 pub mod reference;
 pub mod validate;
@@ -423,8 +424,7 @@ pub use pain001::{
 };
 pub use pain002::{
     OriginalMessageType, Pain002Document, Pain002ParseError, PaymentInfoStatus, PaymentStatus,
-    ReasonCode, StatusCount, TransactionStatus, VerificationOutcome, parse_pain002,
-    parse_pain002_with_limits,
+    StatusCount, TransactionStatus, VerificationOutcome, parse_pain002, parse_pain002_with_limits,
 };
 pub use pain007::{
     OriginalCollection, Pain007Builder, ReversalEntry, ReversalGroup, ReversalReason,
@@ -435,6 +435,7 @@ pub use pain008::{
 };
 pub use party::{IdentifierKind, Party, PartyIdentifier};
 pub use purpose::{CategoryPurpose, Purpose, PurposeCodeError};
+pub use reason::ReasonCode;
 pub use reconcile::{CreditorReference, RefKey, RefMatch, Remittance, TransactionRefs};
 pub use reference::{RemittanceInfo, RfReference, RfReferenceError};
 pub use validate::{

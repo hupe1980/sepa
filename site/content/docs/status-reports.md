@@ -1,6 +1,6 @@
 +++
 title = "Status reports & Verification of Payee"
-description = "Parse pain.002 status reports in Rust: Verification of Payee outcomes, and why a rejection explains itself at only one of three levels."
+description = "Parse pain.002 status reports in Rust: Verification of Payee outcomes, reject reason codes with their ISO names, and why a rejection explains itself at only one of three levels."
 weight = 7
 +++
 
@@ -62,13 +62,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc = parse_pain002(xml)?;
     assert!(!doc.is_fully_accepted());
     assert!(doc.rejected_transactions().is_empty()); // nothing to iterate
-    assert_eq!(doc.reason_codes().len(), 1);               // but there is a reason
+    let reasons = doc.reason_codes();                     // but there is a reason
+    assert_eq!(reasons[0].name(), Some("Duplicate Payment"));
     assert_eq!(doc.group_additional_info, ["MsgId already received"]);
     Ok(())
 }
 ```
 
-`DUPL` has no named `ReasonCode` variant and is carried as `ReasonCode::Other`.
+`ReasonCode` knows every code in the EPC's reason-code guidance for SDD
+(EPC173-14), SCT (EPC135-18), SCT Inst (EPC059-18) and OCT Inst (EPC237-22),
+each with its ISO name. A bank-specific code stays `ReasonCode::Other`, exactly as sent.
+`is_customer_decision()` is true only for `MD06` (refund), `MS02` (refusal)
+and `SL01` (a block the debtor set at their bank): collections not to present
+again.
 
 ## Verification of Payee
 

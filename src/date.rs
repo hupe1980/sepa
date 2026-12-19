@@ -18,8 +18,9 @@
 //! assert!("2026-02-30".parse::<IsoDate>().is_err());
 //! assert!(IsoDate::new(2026, 13, 1).is_err());
 //!
-//! // Calendar arithmetic for collection-date offsets.
+//! // Calendar arithmetic, and TARGET business days for inter-bank dates.
 //! assert_eq!(d.plus_days(5)?.to_string(), "2026-07-25");
+//! assert_eq!(d.plus_target_days(5)?.to_string(), "2026-07-27");
 //! # Ok::<(), sepa::DateError>(())
 //! ```
 //!
@@ -385,7 +386,7 @@ impl IsoDate {
     /// **Nothing in this crate calls it.** No builder defaults a payment date,
     /// because "today", "today + 5" and every other clock-derived answer is a
     /// banking-calendar question the crate cannot answer — it depends on the
-    /// scheme, the sequence type, TARGET2 and the bank's cut-off. This is here
+    /// scheme, the sequence type, TARGET and the bank's cut-off. This is here
     /// for callers who have already decided that today is the right answer.
     #[must_use]
     pub fn today() -> Self {
@@ -478,8 +479,8 @@ impl IsoDate {
 
     /// The date `days` later — negative values move backwards.
     ///
-    /// This is calendar arithmetic, not banking-day arithmetic: it knows
-    /// nothing about weekends or TARGET2 holidays.
+    /// This is calendar arithmetic. For TARGET business days use
+    /// [`plus_target_days`](Self::plus_target_days).
     ///
     /// # Errors
     ///
@@ -502,6 +503,107 @@ impl IsoDate {
         Self::from_epoch_days(self.epoch_days().saturating_add(days))
     }
 
+    /// Whether TARGET, the Eurosystem settlement system, settles on this day.
+    ///
+    /// TARGET is closed on Saturday, Sunday, New Year's Day, Good Friday,
+    /// Easter Monday, 1 May, Christmas Day and 26 December — Guideline
+    /// (EU) 2022/912, Annex I, Appendix V, point 2. Easter is the Gregorian
+    /// date (the calendar at the seat of the ECB). 24 and 31 December are
+    /// business days.
+    ///
+    /// SEPA inter-bank dates — an SDD collection date, an SCT settlement
+    /// date — are TARGET business days. This is the legal closing-day rule
+    /// only: bank cut-off times, presentation deadlines and national holidays
+    /// are the bank's and yours. Today's rule is applied to every year.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sepa::IsoDate;
+    /// assert!(!IsoDate::new(2026, 4, 3)?.is_target_day());  // Good Friday
+    /// assert!(IsoDate::new(2026, 12, 24)?.is_target_day()); // not a closing day
+    /// # Ok::<(), sepa::DateError>(())
+    /// ```
+    #[must_use]
+    pub fn is_target_day(self) -> bool {
+        // 1970-01-01 was a Thursday: Monday is 0, Saturday 5, Sunday 6.
+        let weekday = (self.epoch_days() + 3).rem_euclid(7);
+        if weekday >= 5 {
+            return false;
+        }
+        match (self.month, self.day) {
+            (1 | 5, 1) | (12, 25 | 26) => false,
+            // Good Friday falls between 20 March and 23 April, Easter Monday
+            // between 23 March and 26 April.
+            (3 | 4, _) => {
+                let from_easter = self.epoch_days() - easter_sunday(self.year).epoch_days();
+                from_easter != -2 && from_easter != 1
+            }
+            _ => true,
+        }
+    }
+
+    /// The first TARGET business day after this date.
+    ///
+    /// # Errors
+    ///
+    /// [`DateError::OutOfRange`] past `9999-12-31`.
+    pub fn next_target_day(self) -> Result<Self, DateError> {
+        self.step_target_day(1)
+    }
+
+    /// The last TARGET business day before this date — for instance the
+    /// latest inter-bank day before a collection's due date.
+    ///
+    /// # Errors
+    ///
+    /// [`DateError::OutOfRange`] before `0001-01-01`.
+    pub fn previous_target_day(self) -> Result<Self, DateError> {
+        self.step_target_day(-1)
+    }
+
+    /// The date `days` TARGET business days later — negative values move
+    /// backwards; `0` returns this date unchanged, business day or not.
+    ///
+    /// # Errors
+    ///
+    /// [`DateError::OutOfRange`] when the result leaves
+    /// `0001-01-01`–`9999-12-31`; a count larger than that range fails at
+    /// once.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sepa::IsoDate;
+    /// let christmas_eve = IsoDate::new(2026, 12, 24)?;
+    /// assert_eq!(christmas_eve.plus_target_days(1)?.to_string(), "2026-12-28");
+    ///
+    /// let easter_monday = IsoDate::new(2026, 4, 6)?;
+    /// assert_eq!(easter_monday.previous_target_day()?.to_string(), "2026-04-02");
+    /// # Ok::<(), sepa::DateError>(())
+    /// ```
+    pub fn plus_target_days(self, days: i64) -> Result<Self, DateError> {
+        if days.unsigned_abs() > MAX_DAY_SPAN {
+            return Err(DateError::OutOfRange {
+                days: self.epoch_days().saturating_add(days),
+            });
+        }
+        let step = days.signum();
+        let mut date = self;
+        for _ in 0..days.unsigned_abs() {
+            date = date.step_target_day(step)?;
+        }
+        Ok(date)
+    }
+
+    fn step_target_day(self, step: i64) -> Result<Self, DateError> {
+        let mut date = self.plus_days(step)?;
+        while !date.is_target_day() {
+            date = date.plus_days(step)?;
+        }
+        Ok(date)
+    }
+
     /// Write the `YYYY-MM-DD` form without allocating.
     ///
     /// # Errors
@@ -509,6 +611,33 @@ impl IsoDate {
     /// Propagates the writer's error.
     pub(crate) fn write_to<W: fmt::Write>(self, w: &mut W) -> fmt::Result {
         write!(w, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+}
+
+/// Days from `0001-01-01` to `9999-12-31`: no business-day count can exceed it.
+const MAX_DAY_SPAN: u64 = 3_652_058;
+
+/// Gregorian Easter Sunday of `year` (the Meeus/Jones/Butcher algorithm,
+/// exact for every Gregorian year). The one-letter names follow the published
+/// algorithm so it can be checked line by line.
+#[allow(clippy::many_single_char_names)]
+fn easter_sunday(year: u16) -> IsoDate {
+    let y = u32::from(year);
+    let (a, b, c) = (y % 19, y / 100, y % 100);
+    let (d, e) = (b / 4, b % 4);
+    let f = (b + 8) / 25;
+    let g = (b - f + 1) / 3;
+    let h = (19 * a + b - d - g + 15) % 30;
+    let (i, k) = (c / 4, c % 4);
+    let l = (32 + 2 * e + 2 * i - h - k) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    let n = h + l - 7 * m + 114;
+    // Month 3 or 4 and day 1..=31 by construction, so both fit a u8.
+    #[allow(clippy::cast_possible_truncation)]
+    IsoDate {
+        year,
+        month: (n / 31) as u8,
+        day: (n % 31 + 1) as u8,
     }
 }
 
@@ -1490,5 +1619,77 @@ mod tests {
         let t: time::Date = d.try_into().unwrap();
         assert_eq!(t.year(), 2026);
         assert_eq!(IsoDate::try_from(t).unwrap(), d);
+    }
+
+    #[test]
+    fn target_days_follow_the_guideline() {
+        // Independent oracle: weekends counted from a known Monday, the fixed
+        // closing days, and the published Easter Sundays.
+        let easter = [(2026, 4, 5), (2027, 3, 28), (2028, 4, 16)];
+        let monday = IsoDate::new(2025, 12, 29).unwrap();
+        let mut closed = 0;
+        let mut date = IsoDate::new(2026, 1, 1).unwrap();
+        while date.year() <= 2028 {
+            let weekday = (date.epoch_days() - monday.epoch_days()).rem_euclid(7);
+            let fixed = matches!((date.month(), date.day()), (1 | 5, 1) | (12, 25 | 26));
+            let around_easter = easter.iter().any(|&(y, m, d)| {
+                let sunday = IsoDate::new(y, m, d).unwrap().epoch_days();
+                date.epoch_days() == sunday - 2 || date.epoch_days() == sunday + 1
+            });
+            let expected_closed = weekday >= 5 || fixed || around_easter;
+            assert_eq!(date.is_target_day(), !expected_closed, "{date}");
+            closed += usize::from(expected_closed);
+            date = date.plus_days(1).unwrap();
+        }
+        assert!(closed > 3 * 104, "the sweep saw every weekend");
+
+        for (y, m, d) in [(2026, 12, 24), (2026, 12, 31)] {
+            assert!(IsoDate::new(y, m, d).unwrap().is_target_day());
+        }
+
+        // Gregorian Easter extremes: 22 March and 25 April.
+        for (y, m, d) in [(1818, 3, 22), (2285, 3, 22), (2038, 4, 25), (1943, 4, 25)] {
+            let sunday = IsoDate::new(y, m, d).unwrap();
+            assert_eq!(easter_sunday(y), sunday);
+            let monday = sunday.plus_days(1).unwrap();
+            assert!(!monday.is_target_day(), "Easter Monday {monday}");
+            assert!(!sunday.plus_days(-2).unwrap().is_target_day());
+            let tuesday = monday.plus_days(1).unwrap();
+            assert!(tuesday.is_target_day(), "{tuesday}");
+        }
+    }
+
+    #[test]
+    fn target_day_stepping_lands_on_business_days() {
+        let day = |y, m, d| IsoDate::new(y, m, d).unwrap();
+        // Good Friday 2026 → the Tuesday after Easter Monday.
+        assert_eq!(day(2026, 4, 3).next_target_day(), Ok(day(2026, 4, 7)));
+        // Christmas Eve + 1 skips 25, 26 (Sat) and 27 (Sun).
+        assert_eq!(day(2026, 12, 24).plus_target_days(1), Ok(day(2026, 12, 28)));
+        // The last business day before Easter Monday 2026.
+        assert_eq!(day(2026, 4, 6).previous_target_day(), Ok(day(2026, 4, 2)));
+        assert_eq!(day(2026, 4, 6).plus_target_days(0), Ok(day(2026, 4, 6)));
+        assert_eq!(day(2026, 1, 2).plus_target_days(-1), Ok(day(2025, 12, 31)));
+        assert_eq!(
+            day(2026, 1, 5)
+                .plus_target_days(250)
+                .map(IsoDate::is_target_day),
+            Ok(true)
+        );
+
+        assert!(matches!(
+            IsoDate::MAX.next_target_day(),
+            Err(DateError::OutOfRange { .. })
+        ));
+        assert!(matches!(
+            IsoDate::MIN.previous_target_day(),
+            Err(DateError::OutOfRange { .. })
+        ));
+        for count in [i64::MAX, i64::MIN, 3_652_059] {
+            assert!(matches!(
+                day(2026, 7, 1).plus_target_days(count),
+                Err(DateError::OutOfRange { .. })
+            ));
+        }
     }
 }

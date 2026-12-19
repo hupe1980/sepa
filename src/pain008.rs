@@ -842,10 +842,9 @@ impl DirectDebitGroup {
     ///
     /// `collection_date` is required for the same reason `ReqdExctnDt` is on a
     /// credit transfer: `ReqdColltnDt` is the day money leaves somebody else's
-    /// account. There is no default, because the right day is a
-    /// banking-calendar answer this crate cannot give: it depends on the
-    /// scheme, the sequence type and TARGET2. Compute it against your own
-    /// calendar and pass it in.
+    /// account. There is no default: the right day depends on the scheme, the
+    /// sequence type and your bank's cut-off. It must be a TARGET business day
+    /// ([`IsoDate::is_target_day`](crate::IsoDate::is_target_day)).
     #[must_use]
     pub fn new(
         creditor_name: &str,

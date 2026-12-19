@@ -131,6 +131,17 @@ Every reader exposes the original references as `refs`, and
 `TransactionRefs::matches` tells you whether a record is yours, unrelated, or
 contradicts itself. See [matching reports to payments](@/docs/reconciliation.md).
 
+**Which day can I collect a direct debit on?**
+A TARGET business day: `IsoDate::is_target_day()`, `next_target_day()` and
+`plus_target_days()` apply the legal closing days, Easter included. Your bank's
+cut-off is yours to add. See [direct debits](@/docs/direct-debits.md).
+
+**What does reason code AM04 or MD06 mean?**
+`ReasonCode::name()` gives the ISO name of every code in the EPC's reason-code
+guidance ("Insufficient Funds", "Refund Request By End Customer"), and
+`is_customer_decision()` flags refunds and refusals you should not collect
+again. See [status reports](@/docs/status-reports.md).
+
 **Is a schema-valid file accepted by the bank?**
 Not necessarily. The XSD allows values that SEPA rules reject, such as a
 140-character name or a zero amount. `build()` enforces those rules before any

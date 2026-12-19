@@ -526,7 +526,7 @@ mod tests {
         let doc = parse_camt053(xml).unwrap();
         let e = &doc.statements[0].entries[0];
         assert!(e.is_return());
-        assert_eq!(e.return_reason_code(), Some("MD01"));
+        assert_eq!(e.return_reason(), Some(&crate::ReasonCode::Md01));
     }
 
     #[test]

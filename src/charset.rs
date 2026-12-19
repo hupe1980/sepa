@@ -179,6 +179,12 @@ pub fn first_invalid_char(s: &str) -> Option<char> {
 /// Returns `Cow::Borrowed` when no conversion was needed, so the common
 /// all-ASCII case costs nothing.
 ///
+/// The result is always SEPA text ([`is_sepa_text`] holds; an exhaustive test
+/// over every Unicode scalar checks it). It can still be refused by a
+/// builder: the German style lengthens text (`ß` → `ss`), so length limits
+/// apply after conversion, and identifiers also follow the slash rule (no
+/// leading, trailing or double `/`).
+///
 /// # Examples
 ///
 /// ```

@@ -1,6 +1,6 @@
 +++
 title = "Direct debits"
-description = "Build SEPA Direct Debit files (pain.008) in Rust: CORE and B2B, FRST and RCUR in one file, mandate references, amendments and the SMNDA marker."
+description = "Build SEPA Direct Debit files (pain.008) in Rust: CORE and B2B, FRST and RCUR in one file, TARGET business days for the collection date, mandate amendments and the SMNDA marker."
 weight = 4
 +++
 
@@ -68,6 +68,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `RCUR` | Every subsequent collection |
 | `FNAL` | Final collection; the mandate ends after it |
 | `OOFF` | One-off — no `FRST`/`RCUR` lifecycle at all |
+
+## Choosing the collection date
+
+The collection date (`ReqdColltnDt`) must be a TARGET business day: TARGET is
+closed on weekends, 1 January, Good Friday, Easter Monday, 1 May and 25–26
+December (Guideline (EU) 2022/912). The file must reach your bank before its
+cut-off, which the bank sets.
+
+```rust
+use sepa::IsoDate;
+
+fn main() -> Result<(), sepa::DateError> {
+    let wanted = IsoDate::new(2026, 4, 3)?;                 // Good Friday
+    let due = if wanted.is_target_day() { wanted } else { wanted.next_target_day()? };
+    assert_eq!(due.to_string(), "2026-04-07");               // after Easter Monday
+
+    // The last inter-bank day before the due date.
+    assert_eq!(due.previous_target_day()?.to_string(), "2026-04-02");
+    Ok(())
+}
+```
 
 ## CORE and B2B
 

@@ -2102,7 +2102,7 @@ fn camt053_batch_booking_exposes_every_transaction() {
     );
     // A return anywhere in the batch is reported.
     assert!(entry.is_return());
-    assert_eq!(entry.details[2].return_reason_code.as_deref(), Some("MD01"));
+    assert_eq!(entry.details[2].return_reason, Some(sepa::ReasonCode::Md01));
 }
 
 #[test]
@@ -3602,4 +3602,38 @@ fn camt054_reads_the_creditor_identifier_from_the_creditor_party() {
     let entry = &doc.notifications[0].entries[0];
     assert_eq!(entry.creditor_id(), Some("DE98ZZZ09999999999"));
     assert_eq!(entry.mandate_id(), Some("M"));
+}
+
+#[test]
+fn camt_return_reason_is_typed_and_named() {
+    let notification = |code: &str| {
+        format!(
+            r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.054.001.08">
+  <BkToCstmrDbtCdtNtfctn>
+    <GrpHdr><MsgId>N</MsgId><CreDtTm>2026-07-21T09:00:00</CreDtTm></GrpHdr>
+    <Ntfctn><Id>N1</Id>
+      <Ntry><Amt Ccy="EUR">49.90</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E</EndToEndId></Refs>
+          <RtrInf><Rsn><Cd>{code}</Cd></Rsn></RtrInf></TxDtls></NtryDtls>
+      </Ntry>
+    </Ntfctn>
+  </BkToCstmrDbtCdtNtfctn>
+</Document>"#
+        )
+    };
+    let reason = |code: &str| {
+        let doc = sepa::parse_camt054(&notification(code)).unwrap();
+        doc.notifications[0].entries[0].return_reason().cloned()
+    };
+
+    let insufficient = reason("AM04").expect("a return");
+    assert_eq!(insufficient, sepa::ReasonCode::Am04);
+    assert_eq!(insufficient.name(), Some("Insufficient Funds"));
+    assert!(!insufficient.is_customer_decision());
+
+    assert!(reason("MD06").unwrap().is_customer_decision());
+
+    let bank_specific = reason("X042").unwrap();
+    assert_eq!(bank_specific.as_code(), "X042");
+    assert_eq!(bank_specific.name(), None);
 }
