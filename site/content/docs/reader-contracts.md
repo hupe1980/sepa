@@ -1,6 +1,6 @@
 +++
 title = "Reader contracts"
-description = "How the sepa crate reads pain.002 and camt bank files safely in Rust: strict message identity, parse limits against oversized input, and amounts that are never guessed."
+description = "How the sepa crate reads pain.002 and camt files safely in Rust: strict message identity, parse limits for oversized input, and amounts never guessed."
 weight = 13
 +++
 

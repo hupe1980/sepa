@@ -1,6 +1,6 @@
 +++
 title = "Direct debits"
-description = "Build SEPA Direct Debit files (pain.008) in Rust: CORE and B2B, FRST and RCUR in one file, TARGET business days for the collection date, mandate amendments and the SMNDA marker."
+description = "Build SEPA Direct Debit files (pain.008) in Rust: CORE and B2B, FRST and RCUR in one file, TARGET business days, mandate amendments and SMNDA."
 weight = 4
 +++
 

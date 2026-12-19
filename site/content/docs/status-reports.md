@@ -1,6 +1,6 @@
 +++
 title = "Status reports & Verification of Payee"
-description = "Parse pain.002 status reports in Rust: Verification of Payee outcomes, reject reason codes with their ISO names, and why a rejection explains itself at only one of three levels."
+description = "Parse pain.002 status reports in Rust: Verification of Payee outcomes, reject reason codes with their ISO names, and where a rejection explains itself."
 weight = 7
 +++
 

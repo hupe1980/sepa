@@ -1,6 +1,6 @@
 +++
 title = "Recalls & cancellations"
-description = "Stop a SEPA payment before it settles with camt.055 in Rust, and read the bank's camt.029 answer: the three cancellation scopes, why a reason is mandatory, and why PDCR is not an outcome."
+description = "Stop a SEPA payment before it settles with camt.055 in Rust and read the camt.029 answer: cancellation scopes, mandatory reasons, and why PDCR is no outcome."
 weight = 6
 +++
 

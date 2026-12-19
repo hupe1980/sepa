@@ -1,6 +1,6 @@
 +++
 title = "Matching reports to payments"
-description = "Reconcile pain.002 status reports, camt.052/053/054 statement lines and camt.029 recall answers against your own payments in Rust: end-to-end id, UETR, mandate, remittance and a conflict-aware matcher."
+description = "Match pain.002 status reports, camt.052/053/054 statement lines and camt.029 recall answers to your payments in Rust: end-to-end id, UETR, mandate, remittance."
 weight = 9
 +++
 
