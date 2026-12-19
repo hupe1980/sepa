@@ -1,5 +1,5 @@
 +++
-title = "Schema versions"
+title = "ISO 20022 schema versions"
 description = "Which ISO 20022 versions of pain.001, pain.008, pain.002 and camt.053 the sepa crate writes and reads, and how to select one per message."
 weight = 12
 +++
@@ -8,8 +8,8 @@ The required version varies by bank, so it is chosen per message rather than
 at compile time.
 
 **The version is not the scheme.** SCT, SCT Instant and OCT Inst all use
-`pain.001.001.09`. Pick the *version* with `Pain001Builder::schema` and the
-*scheme* with `CreditTransferGroup::kind`; see
+`pain.001.001.09`. Pick the *version* with `Pain001Builder::with_schema` and the
+*scheme* with `CreditTransferGroup::with_kind`; see
 [credit transfers](@/docs/credit-transfers.md). `EOLO` (OCT Inst) requires
 `pain.001.001.09`.
 
@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Stadtwerke GmbH",
         "DD-2026-07-001",
         "2026-07-15T09:00:00".parse()?,
-    ).schema(schema);
+    ).with_schema(schema);
 
     assert_eq!(schema.message_id(), "pain.008.001.02");
     assert_eq!(builder.group_count(), 0);
@@ -70,7 +70,7 @@ required by the applicable scheme profile and your bank.**
 | `pain.002` | `.001.15` | **`.001.10`** |
 | `pain.007` | `.001.13` | **`.001.09`** |
 
-The supported SEPA versions have been mandatory since **19 November 2023**.
+These are the versions the current EPC rulebooks mandate.
 Address requirements are independent of the version; see
 [postal addresses](@/docs/addresses.md).
 

@@ -80,9 +80,9 @@ fuzz_target!(|data: &[u8]| {
         let _ = address.format();
         let _ = address
             .clone()
-            .street(s)
-            .post_code(s)
-            .line(s)
+            .with_street(s)
+            .with_post_code(s)
+            .add_line(s)
             .validate(sepa::CharsetPolicy::default());
     }
     // Only a real country may be accepted, whatever the input looks like.

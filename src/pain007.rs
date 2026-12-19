@@ -224,8 +224,8 @@ impl FromStr for ReversalReason {
 /// use sepa::{OriginalCollection, validate_iban};
 ///
 /// let original = OriginalCollection::new("MND-42", "2024-06-01".parse()?)
-///     .collection_date("2026-07-20".parse()?)
-///     .debtor("Max Mustermann", validate_iban("NL91ABNA0417164300")?);
+///     .with_collection_date("2026-07-20".parse()?)
+///     .with_debtor("Max Mustermann", validate_iban("NL91ABNA0417164300")?);
 /// assert_eq!(original.mandate_ref(), "MND-42");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -265,14 +265,14 @@ impl OriginalCollection {
 
     /// Set `ReqdColltnDt` — when the original collection was due.
     #[must_use]
-    pub fn collection_date(mut self, date: IsoDate) -> Self {
+    pub fn with_collection_date(mut self, date: IsoDate) -> Self {
         self.collection_date = Some(date);
         self
     }
 
     /// Set `CdtrSchmeId` — the Creditor Identifier the collection ran under.
     #[must_use]
-    pub fn creditor_id(mut self, creditor_id: CreditorId) -> Self {
+    pub fn with_creditor_id(mut self, creditor_id: CreditorId) -> Self {
         self.creditor_id = Some(creditor_id);
         self
     }
@@ -283,35 +283,35 @@ impl OriginalCollection {
     /// mandatory once `PmtTpInf` is present, so a half-filled block would be
     /// schema-invalid.
     #[must_use]
-    pub fn payment_type(mut self, scheme: DirectDebitScheme, sequence: SequenceType) -> Self {
+    pub fn with_payment_type(mut self, scheme: DirectDebitScheme, sequence: SequenceType) -> Self {
         self.payment_type = Some((scheme, sequence));
         self
     }
 
     /// Set `Dbtr` and `DbtrAcct` — who was debited, and from where.
     #[must_use]
-    pub fn debtor(mut self, name: impl Into<String>, iban: Iban) -> Self {
+    pub fn with_debtor(mut self, name: impl Into<String>, iban: Iban) -> Self {
         self.debtor = Some((name.into(), iban));
         self
     }
 
     /// Set `DbtrAgt` — the debtor's bank.
     #[must_use]
-    pub fn debtor_agent(mut self, bic: Bic) -> Self {
+    pub fn with_debtor_agent(mut self, bic: Bic) -> Self {
         self.debtor_bic = Some(bic);
         self
     }
 
     /// Set `Cdtr` and `CdtrAcct` — who collected, and to where.
     #[must_use]
-    pub fn creditor(mut self, name: impl Into<String>, iban: Iban) -> Self {
+    pub fn with_creditor(mut self, name: impl Into<String>, iban: Iban) -> Self {
         self.creditor = Some((name.into(), iban));
         self
     }
 
     /// Set `CdtrAgt` — the creditor's bank.
     #[must_use]
-    pub fn creditor_agent(mut self, bic: Bic) -> Self {
+    pub fn with_creditor_agent(mut self, bic: Bic) -> Self {
         self.creditor_bic = Some(bic);
         self
     }
@@ -326,6 +326,52 @@ impl OriginalCollection {
     #[must_use]
     pub const fn mandate_signed_at(&self) -> IsoDate {
         self.mandate_signed_at
+    }
+
+    /// The original collection date (`ReqdColltnDt`), if set.
+    #[must_use]
+    pub const fn collection_date(&self) -> Option<IsoDate> {
+        self.collection_date
+    }
+
+    /// The original Creditor Identifier, if set.
+    #[must_use]
+    pub const fn creditor_id(&self) -> Option<&CreditorId> {
+        self.creditor_id.as_ref()
+    }
+
+    /// The original scheme and sequence type, if set.
+    #[must_use]
+    pub const fn payment_type(&self) -> Option<(DirectDebitScheme, SequenceType)> {
+        self.payment_type
+    }
+
+    /// The original debtor's name and account, if set.
+    #[must_use]
+    pub fn debtor(&self) -> Option<(&str, &Iban)> {
+        self.debtor
+            .as_ref()
+            .map(|(name, iban)| (name.as_str(), iban))
+    }
+
+    /// The original debtor agent's BIC, if set.
+    #[must_use]
+    pub const fn debtor_agent(&self) -> Option<&Bic> {
+        self.debtor_bic.as_ref()
+    }
+
+    /// The original creditor's name and account, if set.
+    #[must_use]
+    pub fn creditor(&self) -> Option<(&str, &Iban)> {
+        self.creditor
+            .as_ref()
+            .map(|(name, iban)| (name.as_str(), iban))
+    }
+
+    /// The original creditor agent's BIC, if set.
+    #[must_use]
+    pub const fn creditor_agent(&self) -> Option<&Bic> {
+        self.creditor_bic.as_ref()
     }
 
     /// Validate the copied fields against the rules the collection itself met.
@@ -480,16 +526,16 @@ impl ReversalEntry {
             original: {
                 let mut original =
                     OriginalCollection::new(&entry.mandate_ref, entry.mandate_signed_at)
-                        .collection_date(group.collection_date)
-                        .creditor_id(group.creditor_id.clone())
-                        .payment_type(group.scheme, group.sequence_type)
-                        .debtor(&entry.debtor_name, entry.debtor_iban.clone())
-                        .creditor(&group.creditor_name, group.creditor_iban.clone());
+                        .with_collection_date(group.collection_date)
+                        .with_creditor_id(group.creditor_id.clone())
+                        .with_payment_type(group.scheme, group.sequence_type)
+                        .with_debtor(&entry.debtor_name, entry.debtor_iban.clone())
+                        .with_creditor(&group.creditor_name, group.creditor_iban.clone());
                 if let Some(bic) = entry.debtor_bic.clone() {
-                    original = original.debtor_agent(bic);
+                    original = original.with_debtor_agent(bic);
                 }
                 if let Some(bic) = group.creditor_bic.clone() {
-                    original = original.creditor_agent(bic);
+                    original = original.with_creditor_agent(bic);
                 }
                 original
             },
@@ -501,7 +547,7 @@ impl ReversalEntry {
     /// Defaults to the full original amount. A partial reversal must be
     /// strictly less than what was collected — `build()` rejects more.
     #[must_use]
-    pub fn reversed_amount(mut self, amount_ct: i64) -> Self {
+    pub fn with_reversed_amount(mut self, amount_ct: i64) -> Self {
         self.reversed_amount_ct = Some(amount_ct);
         self
     }
@@ -583,14 +629,14 @@ impl ReversalGroup {
 
     /// Set `RvslPmtInfId` — this reversal group's own identifier.
     #[must_use]
-    pub fn reversal_payment_info_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_reversal_payment_info_id(mut self, id: impl Into<String>) -> Self {
         self.reversal_payment_info_id = Some(id.into());
         self
     }
 
     /// Request batch booking (`BtchBookg`) for the reversal.
     #[must_use]
-    pub fn batch_booking(mut self, batch: bool) -> Self {
+    pub fn with_batch_booking(mut self, batch: bool) -> Self {
         self.batch_booking = Some(batch);
         self
     }
@@ -634,7 +680,7 @@ pub struct Pain007Builder {
     created_at: IsoDateTime,
     creditor_agent: Option<Bic>,
     original_msg_id: String,
-    original_msg_name_id: String,
+    original_schema: crate::pain008::DirectDebitSchema,
     charset: CharsetPolicy,
     groups: Vec<ReversalGroup>,
 }
@@ -661,9 +707,7 @@ impl Pain007Builder {
             created_at,
             creditor_agent: None,
             original_msg_id: original_msg_id.into(),
-            original_msg_name_id: crate::pain008::DirectDebitSchema::default()
-                .message_id()
-                .to_owned(),
+            original_schema: crate::pain008::DirectDebitSchema::default(),
             charset: CharsetPolicy::default(),
             groups: Vec::new(),
         }
@@ -687,22 +731,21 @@ impl Pain007Builder {
     /// (`pain.008.001.08`). Set it when the collection went out under an older
     /// version, because the bank matches on this.
     #[must_use]
-    pub fn original_schema(mut self, schema: crate::pain008::DirectDebitSchema) -> Self {
-        self.original_msg_name_id.clear();
-        self.original_msg_name_id.push_str(schema.message_id());
+    pub fn with_original_schema(mut self, schema: crate::pain008::DirectDebitSchema) -> Self {
+        self.original_schema = schema;
         self
     }
 
     /// Set the creditor's BIC (`GrpHdr/CdtrAgt`).
     #[must_use]
-    pub fn creditor_agent(mut self, bic: Bic) -> Self {
+    pub fn with_creditor_agent(mut self, bic: Bic) -> Self {
         self.creditor_agent = Some(bic);
         self
     }
 
     /// Set how text outside the SEPA character set is handled.
     #[must_use]
-    pub fn charset(mut self, policy: CharsetPolicy) -> Self {
+    pub fn with_charset(mut self, policy: CharsetPolicy) -> Self {
         self.charset = policy;
         self
     }
@@ -734,8 +777,13 @@ impl Pain007Builder {
             .fold(0i64, |acc, g| acc.saturating_add(g.total_ct()))
     }
 
-    /// The effective `RvslPmtInfId` for group `index`, when one is emitted.
-    fn reversal_payment_info_id(&self, index: usize) -> Option<String> {
+    /// The `RvslPmtInfId` group `index` will carry: the one set on the group,
+    /// or the one derived from the message id. `None` if there is no such group.
+    #[must_use]
+    pub fn effective_reversal_payment_info_id(&self, index: usize) -> Option<String> {
+        if index >= self.groups.len() {
+            return None;
+        }
         let explicit = self
             .groups
             .get(index)
@@ -800,7 +848,7 @@ impl Pain007Builder {
                     },
                 ));
             }
-            if let Some(id) = self.reversal_payment_info_id(i) {
+            if let Some(id) = self.effective_reversal_payment_info_id(i) {
                 check_id("OrgnlPmtInfAndRvsl/RvslPmtInfId", &id).at(at)?;
                 if !seen_reversal.insert(id.clone()) {
                     return Err(BuildError::group(
@@ -880,12 +928,12 @@ impl Pain007Builder {
         w.write_str("    </GrpHdr>\n    <OrgnlGrpInf>\n      <OrgnlMsgId>")?;
         write_escaped(w, &self.original_msg_id)?;
         w.write_str("</OrgnlMsgId>\n      <OrgnlMsgNmId>")?;
-        w.write_str(&self.original_msg_name_id)?;
+        w.write_str(self.original_schema.message_id())?;
         w.write_str("</OrgnlMsgNmId>\n    </OrgnlGrpInf>\n")?;
 
         for (i, g) in self.groups.iter().enumerate() {
             w.write_str("    <OrgnlPmtInfAndRvsl>\n")?;
-            if let Some(id) = self.reversal_payment_info_id(i) {
+            if let Some(id) = self.effective_reversal_payment_info_id(i) {
                 w.write_str("      <RvslPmtInfId>")?;
                 write_escaped(w, &id)?;
                 w.write_str("</RvslPmtInfId>\n")?;
@@ -903,6 +951,74 @@ impl Pain007Builder {
         }
 
         w.write_str("  </CstmrPmtRvsl>\n</Document>")
+    }
+}
+
+/// Read back what was set. The emitted `RvslPmtInfId` of an unnamed group is
+/// [`Pain007Builder::effective_reversal_payment_info_id`].
+impl ReversalGroup {
+    /// The `PmtInfId` of the collection group being reversed.
+    #[must_use]
+    pub fn original_payment_info_id(&self) -> &str {
+        &self.original_payment_info_id
+    }
+
+    /// The `RvslPmtInfId` set with
+    /// [`with_reversal_payment_info_id`](Self::with_reversal_payment_info_id), if any.
+    #[must_use]
+    pub fn reversal_payment_info_id(&self) -> Option<&str> {
+        self.reversal_payment_info_id.as_deref()
+    }
+
+    /// `BtchBookg`, if set.
+    #[must_use]
+    pub const fn batch_booking(&self) -> Option<bool> {
+        self.batch_booking
+    }
+
+    /// The reversals, in emission order.
+    #[must_use]
+    pub fn entries(&self) -> &[ReversalEntry] {
+        &self.entries
+    }
+}
+
+/// Read back what was set.
+impl Pain007Builder {
+    /// The initiating party (`InitgPty/Nm`), as set.
+    #[must_use]
+    pub fn initiating_party(&self) -> &str {
+        &self.initiating_party
+    }
+
+    /// The `MsgId` of the pain.008 being reversed (`OrgnlMsgId`).
+    #[must_use]
+    pub fn original_message_id(&self) -> &str {
+        &self.original_msg_id
+    }
+
+    /// The schema of the pain.008 being reversed (`OrgnlMsgNmId`).
+    #[must_use]
+    pub const fn original_schema(&self) -> crate::pain008::DirectDebitSchema {
+        self.original_schema
+    }
+
+    /// The creditor agent's BIC, if set.
+    #[must_use]
+    pub const fn creditor_agent(&self) -> Option<&Bic> {
+        self.creditor_agent.as_ref()
+    }
+
+    /// The character-set policy applied when building.
+    #[must_use]
+    pub const fn charset(&self) -> CharsetPolicy {
+        self.charset
+    }
+
+    /// The reversal groups, in emission order.
+    #[must_use]
+    pub fn groups(&self) -> &[ReversalGroup] {
+        &self.groups
     }
 }
 
@@ -928,8 +1044,8 @@ mod tests {
 
     fn original_group() -> DirectDebitGroup {
         DirectDebitGroup::new("Stadtwerke GmbH", &creditor_iban(), &ci(), d("2026-07-20"))
-            .sequence_type(SequenceType::Frst)
-            .creditor_bic(validate_bic("COBADEFFXXX").unwrap())
+            .with_sequence_type(SequenceType::Frst)
+            .with_creditor_bic(validate_bic("COBADEFFXXX").unwrap())
     }
     fn original_entry() -> DirectDebitEntry {
         DirectDebitEntry::new(
@@ -1035,7 +1151,7 @@ mod tests {
                         ReversalReason::Ms02,
                         OriginalCollection::new("MND-1", d("2024-01-01")),
                     )
-                    .reversed_amount(reversed),
+                    .with_reversed_amount(reversed),
                 ),
             )
             .build()
@@ -1102,7 +1218,7 @@ mod tests {
         )
         .add_group(
             ReversalGroup::new("PMT-1")
-                .reversal_payment_info_id("SAME")
+                .with_reversal_payment_info_id("SAME")
                 .add_entry(ReversalEntry::new(
                     "E2E-1",
                     5_000,
@@ -1112,7 +1228,7 @@ mod tests {
         )
         .add_group(
             ReversalGroup::new("PMT-2")
-                .reversal_payment_info_id("SAME")
+                .with_reversal_payment_info_id("SAME")
                 .add_entry(ReversalEntry::new(
                     "E2E-2",
                     5_000,
@@ -1295,7 +1411,7 @@ mod tests {
     #[test]
     fn the_original_schema_is_named_so_the_bank_can_match_it() {
         let xml = reversal()
-            .original_schema(crate::pain008::DirectDebitSchema::IsoV2)
+            .with_original_schema(crate::pain008::DirectDebitSchema::IsoV2)
             .build()
             .unwrap();
         assert!(xml.contains("<OrgnlMsgNmId>pain.008.001.02</OrgnlMsgNmId>"));
@@ -1338,5 +1454,73 @@ mod tests {
         .build()
         .unwrap();
         assert!(xml.contains("<OrgnlPmtInfId>DD-2026-07-001</OrgnlPmtInfId>"));
+    }
+
+    #[test]
+    fn read_back_every_setting() {
+        let bic = validate_bic("COBADEFFXXX").unwrap();
+        let other_bic = validate_bic("ABNANL2AXXX").unwrap();
+        let original = OriginalCollection::new("MND-9", d("2024-06-01"))
+            .with_collection_date(d("2026-07-20"))
+            .with_creditor_id(ci())
+            .with_payment_type(DirectDebitScheme::Core, SequenceType::Frst)
+            .with_debtor("Max Mustermann", debtor_iban())
+            .with_debtor_agent(other_bic.clone())
+            .with_creditor("Stadtwerke GmbH", creditor_iban())
+            .with_creditor_agent(bic.clone());
+        assert_eq!(original.mandate_ref(), "MND-9");
+        assert_eq!(original.mandate_signed_at(), d("2024-06-01"));
+        assert_eq!(original.collection_date(), Some(d("2026-07-20")));
+        assert_eq!(original.creditor_id(), Some(&ci()));
+        assert_eq!(
+            original.payment_type(),
+            Some((DirectDebitScheme::Core, SequenceType::Frst))
+        );
+        assert_eq!(original.debtor(), Some(("Max Mustermann", &debtor_iban())));
+        assert_eq!(original.debtor_agent(), Some(&other_bic));
+        assert_eq!(
+            original.creditor(),
+            Some(("Stadtwerke GmbH", &creditor_iban()))
+        );
+        assert_eq!(original.creditor_agent(), Some(&bic));
+
+        let group = ReversalGroup::new("PMT-A")
+            .with_reversal_payment_info_id("RVSL-A")
+            .with_batch_booking(false)
+            .add_entry(
+                ReversalEntry::reverse(&original_group(), &original_entry(), ReversalReason::Ms02)
+                    .with_reversed_amount(5_000),
+            );
+        assert_eq!(group.original_payment_info_id(), "PMT-A");
+        assert_eq!(group.reversal_payment_info_id(), Some("RVSL-A"));
+        assert_eq!(group.batch_booking(), Some(false));
+        assert_eq!(group.entries()[0].reversed_amount_ct, Some(5_000));
+
+        let msg = Pain007Builder::new(
+            "Init",
+            "RVSL-9",
+            "2026-07-25T10:00:00".parse().unwrap(),
+            "DD-1",
+        )
+        .with_original_schema(crate::DirectDebitSchema::IsoV2)
+        .with_creditor_agent(bic.clone())
+        .with_charset(CharsetPolicy::Strict)
+        .add_group(group);
+        assert_eq!(msg.initiating_party(), "Init");
+        assert_eq!(msg.original_message_id(), "DD-1");
+        assert_eq!(msg.original_schema(), crate::DirectDebitSchema::IsoV2);
+        assert_eq!(msg.creditor_agent(), Some(&bic));
+        assert_eq!(msg.charset(), CharsetPolicy::Strict);
+        assert_eq!(msg.groups().len(), 1);
+        assert_eq!(
+            msg.effective_reversal_payment_info_id(0).as_deref(),
+            Some("RVSL-A")
+        );
+        assert_eq!(msg.effective_reversal_payment_info_id(1), None);
+        assert!(
+            msg.build()
+                .unwrap()
+                .contains("<OrgnlMsgNmId>pain.008.001.02</OrgnlMsgNmId>")
+        );
     }
 }

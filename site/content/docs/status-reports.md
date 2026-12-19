@@ -1,12 +1,13 @@
 +++
-title = "Status reports & Verification of Payee"
+title = "Status reports (pain.002) & Verification of Payee"
 description = "Parse pain.002 status reports in Rust: Verification of Payee outcomes, reject reason codes with their ISO names, and where a rejection explains itself."
 weight = 7
 +++
 
-`parse_pain002` reads `pain.002` 001.10, 001.03, 002.03 and 003.03; see
-[reader contracts](@/docs/reader-contracts.md) for limits. Parsing is not XSD
-validation.
+A `pain.002` status report is the bank's answer to your pain.001 or pain.008:
+accepted or rejected and why, and for credit transfers the Verification of
+Payee result. `parse_pain002` reads versions 001.10, 001.03, 002.03 and 003.03;
+see [reader contracts](@/docs/reader-contracts.md) for limits.
 
 ## Acceptance and rejection
 
@@ -78,11 +79,9 @@ again.
 
 ## Verification of Payee
 
-DK Anlage 3 section 2.2.6 defines these VoP outcomes in pain.002.001.10: since
-V3.9 (12 March 2025,
-[archive](https://www.ebics.de/fileadmin/unsecured/anlage3/anlage3_archiv/Anlage3_Archiv_V3_9.zip)),
-unchanged in V26.11 (9 April 2026, effective 15 November 2026,
-[data formats](https://www.ebics.de/de/datenformate)). They are **DK customer-profile
+DK Anlage 3 V26.11 section 2.2.6
+([data formats](https://www.ebics.de/de/datenformate)) defines these VoP
+outcomes in pain.002.001.10. They are **DK customer-profile
 semantics**, not a universal EPC mapping, and separate from the EPC103-24
 inter-PSP API. The codes do not establish liability or settlement.
 
@@ -137,4 +136,4 @@ A verification status is **not** an acceptance: `is_accepted()` is `false` for
 
 Rejections carry an ISO reason code: `AC01` wrong account, `AC04` closed,
 `AC06` blocked, `AM04` insufficient funds, `MD01` no valid mandate, `MD06`
-debtor revoked. Unknown codes are carried through, not dropped.
+refund request by the debtor. Unknown codes are carried through, not dropped.

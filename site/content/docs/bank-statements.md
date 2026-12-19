@@ -1,5 +1,5 @@
 +++
-title = "Bank statements"
+title = "Bank statements (camt.052, camt.053, camt.054)"
 description = "Parse camt.052, camt.053 and camt.054 statements in Rust: batch bookings, matching a collection run back to your file, returns and return fees."
 weight = 8
 +++

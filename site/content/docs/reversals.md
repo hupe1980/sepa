@@ -1,5 +1,5 @@
 +++
-title = "Reversals"
+title = "Direct debit reversals (pain.007)"
 description = "Send a settled SEPA direct debit back with pain.007 in Rust: reversal versus refund versus reject, partial reversals and the mandatory OrgnlTxRef."
 weight = 5
 +++
@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ReversalReason::Ms02,
         OriginalCollection::new("MND-42", "2024-06-01".parse()?),
     )
-    .reversed_amount(2_500); // what goes back
+    .with_reversed_amount(2_500); // what goes back
 
     assert_eq!(entry.effective_amount_ct(), 2_500);
     Ok(())
@@ -108,9 +108,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let debtor = validate_iban("NL91ABNA0417164300")?;
 
     let original = OriginalCollection::new("MND-42", "2024-06-01".parse()?)
-        .collection_date("2026-07-20".parse()?)
-        .payment_type(DirectDebitScheme::Core, SequenceType::Frst)
-        .debtor("Max Mustermann", debtor);
+        .with_collection_date("2026-07-20".parse()?)
+        .with_payment_type(DirectDebitScheme::Core, SequenceType::Frst)
+        .with_debtor("Max Mustermann", debtor);
 
     assert_eq!(original.mandate_ref(), "MND-42");
     Ok(())
@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `MS02` (no reason given by the customer) is the usual choice for "collected in
 error" and the one in the German banking industry's example. `AM05` covers a
 duplicate, `FRAD` a fraudulent original, `TECH` a technical fault. Unrecognised
-codes are carried through, since ISO revises the list quarterly.
+codes are carried through unchanged.
 
 ## See also
 

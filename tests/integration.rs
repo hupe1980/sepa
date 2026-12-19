@@ -55,10 +55,10 @@ fn sct(schema: CreditTransferSchema) -> String {
         "CT-2026-07-001-MAXLEN-PADDING-XXXXX",
         "2026-07-15T09:00:00".parse().unwrap(),
     )
-    .schema(schema)
+    .with_schema(schema)
     .add_group(
         CreditTransferGroup::new("Acme GmbH", &debtor(), date("2026-07-20"))
-            .debtor_bic("COBADEFF".parse().unwrap())
+            .with_debtor_bic("COBADEFF".parse().unwrap())
             .add_entry(
                 CreditTransferEntry::new("Supplier AG", creditor(), 12_000, "INV-2026-001")
                     .with_bic("ABNANL2A".parse().unwrap())
@@ -81,7 +81,7 @@ fn sdd(schema: DirectDebitSchema) -> String {
         "DD-2026-07-001",
         "2026-07-15T09:00:00".parse().unwrap(),
     )
-    .schema(schema)
+    .with_schema(schema)
     .add_group(
         DirectDebitGroup::new(
             "Stadtwerke GmbH",
@@ -89,7 +89,7 @@ fn sdd(schema: DirectDebitSchema) -> String {
             &creditor_id(),
             date("2026-07-20"),
         )
-        .creditor_bic("COBADEFF".parse().unwrap())
+        .with_creditor_bic("COBADEFF".parse().unwrap())
         .add_entry(
             DirectDebitEntry::new(
                 "MND-00042",
@@ -128,7 +128,7 @@ fn camt055_fixtures() -> Vec<String> {
             &creditor_id(),
             date("2026-07-20"),
         )
-        .payment_info_id("PMT-A")
+        .with_payment_info_id("PMT-A")
         .add_entry(DirectDebitEntry::new(
             "MND-1",
             date("2024-06-01"),
@@ -151,16 +151,16 @@ fn camt055_fixtures() -> Vec<String> {
     vec![
         // Named transactions, with every optional element populated.
         base()
-            .case_id("CASE-2026-07-001")
+            .with_case_id("CASE-2026-07-001")
             .add_group(
                 CancellationGroup::new("PMT-A")
-                    .payment_cancellation_id("PC-1")
+                    .with_payment_cancellation_id("PC-1")
                     .add_entry(
                         CancellationEntry::new("E2E-1", CancellationReason::Dupl)
-                            .cancellation_id("CX-1")
-                            .original_instruction_id("INSTR-1")
-                            .original_amount(7_500)
-                            .additional_info("Doppelte Einreichung"),
+                            .with_cancellation_id("CX-1")
+                            .with_original_instruction_id("INSTR-1")
+                            .with_original_amount(7_500)
+                            .with_additional_info("Doppelte Einreichung"),
                     ),
             )
             .build()
@@ -170,14 +170,14 @@ fn camt055_fixtures() -> Vec<String> {
             .add_group(
                 CancellationGroup::new("PMT-A")
                     .cancel_whole_group(CancellationReason::Upay)
-                    .additional_info("Lauf zurueckgezogen"),
+                    .with_additional_info("Lauf zurueckgezogen"),
             )
             .build()
             .unwrap(),
         // The whole file.
         base()
             .cancel_whole_message(CancellationReason::Tech)
-            .additional_info("Fehlerhafter Lauf")
+            .with_additional_info("Fehlerhafter Lauf")
             .build()
             .unwrap(),
         // A proprietary reason, which must land in `Prtry` and not in `Cd`.
@@ -322,7 +322,7 @@ mod xsd {
             sepa::OriginalMessage::new("ORIGINAL", "pain.008.001.08"),
         )
         .cancel_whole_message(sepa::CancellationReason::Tech)
-        .additional_info(payload);
+        .with_additional_info(payload);
         let xml = builder.build().unwrap();
         let expected =
             sepa::charset::transliterate(payload, sepa::charset::Transliteration::German);
@@ -334,7 +334,7 @@ mod xsd {
         assert_eq!(xmllint(&xml, "camt.055.001.05.xsd"), Some(Ok(())));
         assert!(
             builder
-                .charset(sepa::CharsetPolicy::Strict)
+                .with_charset(sepa::CharsetPolicy::Strict)
                 .build()
                 .is_err()
         );
@@ -409,13 +409,13 @@ mod xsd {
             }
             let address = sepa::PostalAddress::new(text, "DE")
                 .unwrap()
-                .street(text)
-                .building_number(text)
-                .post_code(text)
-                .country_subdivision(text)
-                .department(text)
-                .sub_department(text)
-                .line(text);
+                .with_street(text)
+                .with_building_number(text)
+                .with_post_code(text)
+                .with_country_subdivision(text)
+                .with_department(text)
+                .with_sub_department(text)
+                .add_line(text);
             let party = sepa::Party::new(text).with_organisation_id(identifier, Some(text));
             for proprietary_remittance in [false, true] {
                 let remittance = if proprietary_remittance {
@@ -435,10 +435,10 @@ mod xsd {
                     }
                     ct_entry.remittance = Some(remittance.clone());
                     let ct_group = CreditTransferGroup::new(text, &debtor(), date("2026-07-20"))
-                        .payment_info_id(identifier)
-                        .debtor_address(address.clone());
+                        .with_payment_info_id(identifier)
+                        .with_debtor_address(address.clone());
                     let ct_group = if group_party {
-                        ct_group.ultimate_debtor(party.clone())
+                        ct_group.with_ultimate_debtor(party.clone())
                     } else {
                         ct_group
                     };
@@ -475,10 +475,10 @@ mod xsd {
                         &creditor_id(),
                         date("2026-07-20"),
                     )
-                    .payment_info_id(identifier)
-                    .creditor_address(address.clone());
+                    .with_payment_info_id(identifier)
+                    .with_creditor_address(address.clone());
                     let dd_group = if group_party {
-                        dd_group.ultimate_creditor(party.clone())
+                        dd_group.with_ultimate_creditor(party.clone())
                     } else {
                         dd_group
                     };
@@ -494,8 +494,8 @@ mod xsd {
                 }
             }
             let original = sepa::OriginalCollection::new(identifier, date("2024-06-01"))
-                .debtor(text, debtor())
-                .creditor(text, creditor());
+                .with_debtor(text, debtor())
+                .with_creditor(text, creditor());
             record!(
                 sepa::Pain007Builder::new(
                     text,
@@ -505,7 +505,7 @@ mod xsd {
                 )
                 .add_group(
                     sepa::ReversalGroup::new(identifier)
-                        .reversal_payment_info_id(identifier)
+                        .with_reversal_payment_info_id(identifier)
                         .add_entry(sepa::ReversalEntry::new(
                             identifier,
                             100,
@@ -523,28 +523,28 @@ mod xsd {
                     party.clone(),
                     sepa::OriginalMessage::new(identifier, identifier),
                 )
-                .case_id(identifier);
+                .with_case_id(identifier);
                 let builder = match scope {
                     0 => builder
                         .cancel_whole_message(sepa::CancellationReason::Other("ABCD".to_owned()))
-                        .additional_info(text),
+                        .with_additional_info(text),
                     1 => builder.add_group(
                         sepa::CancellationGroup::new(identifier)
-                            .payment_cancellation_id(identifier)
+                            .with_payment_cancellation_id(identifier)
                             .cancel_whole_group(sepa::CancellationReason::Cust)
-                            .additional_info(text),
+                            .with_additional_info(text),
                     ),
                     _ => builder.add_group(
                         sepa::CancellationGroup::new(identifier)
-                            .payment_cancellation_id(identifier)
+                            .with_payment_cancellation_id(identifier)
                             .add_entry(
                                 sepa::CancellationEntry::new(
                                     identifier,
                                     sepa::CancellationReason::Cust,
                                 )
-                                .cancellation_id(identifier)
-                                .original_instruction_id(identifier)
-                                .additional_info(text),
+                                .with_cancellation_id(identifier)
+                                .with_original_instruction_id(identifier)
+                                .with_additional_info(text),
                             ),
                     ),
                 };
@@ -591,7 +591,8 @@ mod xsd {
                 "2026-07-19T12:00:00Z".parse().unwrap(),
                 "Customer",
                 "Bank",
-                sepa::OriginalMessage::new("ORIGINAL-1", "pain.008.001.08").totals(count, amount),
+                sepa::OriginalMessage::new("ORIGINAL-1", "pain.008.001.08")
+                    .with_totals(count, amount),
             )
             .cancel_whole_message(sepa::CancellationReason::Cust)
             .build()
@@ -627,7 +628,7 @@ mod xsd {
                 "CT-NOBIC",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::CreditTransferGroup::new("Acme GmbH", &super::debtor(), date("2026-07-20"))
                     .add_entry(super::CreditTransferEntry::new(
@@ -649,7 +650,7 @@ mod xsd {
                 "DD-NOBIC",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::DirectDebitGroup::new(
                     "Stadtwerke GmbH",
@@ -687,7 +688,7 @@ mod xsd {
                 "DD-SMNDA",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::DirectDebitGroup::new(
                     "Stadtwerke GmbH",
@@ -732,8 +733,8 @@ mod xsd {
         )
         .add_group(
             super::CreditTransferGroup::new("Acme GmbH", &super::debtor(), date("2026-07-20"))
-                .kind(sepa::pain001::CreditTransferKind::OneLegOutInstant)
-                .charge_bearer(sepa::pain001::ChargeBearer::Shar)
+                .with_kind(sepa::pain001::CreditTransferKind::OneLegOutInstant)
+                .with_charge_bearer(sepa::pain001::ChargeBearer::Shar)
                 .add_entry(
                     super::CreditTransferEntry::new("Payee", super::creditor(), 5_000, "OCT-1")
                         .with_currency("USD".parse().unwrap())
@@ -781,10 +782,10 @@ mod xsd {
                 "CT-INST",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::CreditTransferGroup::new("Acme GmbH", &super::debtor(), date("2026-07-20"))
-                    .kind(sepa::pain001::CreditTransferKind::Instant)
+                    .with_kind(sepa::pain001::CreditTransferKind::Instant)
                     .add_entry(super::CreditTransferEntry::new(
                         "Payee",
                         super::creditor(),
@@ -822,10 +823,10 @@ mod xsd {
         let address = || {
             sepa::PostalAddress::new("Berlin", "DE")
                 .unwrap()
-                .street("Unter den Linden")
-                .building_number("77")
-                .post_code("10117")
-                .country_subdivision("BE")
+                .with_street("Unter den Linden")
+                .with_building_number("77")
+                .with_post_code("10117")
+                .with_country_subdivision("BE")
         };
 
         for schema in CreditTransferSchema::ALL {
@@ -834,10 +835,10 @@ mod xsd {
                 "CT-ADR",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::CreditTransferGroup::new("Acme GmbH", &super::debtor(), date("2026-07-20"))
-                    .debtor_address(address())
+                    .with_debtor_address(address())
                     .add_entry(
                         super::CreditTransferEntry::new(
                             "Supplier AG",
@@ -848,7 +849,7 @@ mod xsd {
                         .with_creditor_address(
                             sepa::PostalAddress::new("Amsterdam", "NL")
                                 .unwrap()
-                                .line("Herengracht 1"),
+                                .add_line("Herengracht 1"),
                         ),
                     ),
             )
@@ -884,7 +885,7 @@ mod xsd {
                 "DD-ADR",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::DirectDebitGroup::new(
                     "Stadtwerke GmbH",
@@ -892,7 +893,7 @@ mod xsd {
                     &super::creditor_id(),
                     date("2026-07-20"),
                 )
-                .creditor_address(address())
+                .with_creditor_address(address())
                 .add_entry(
                     super::DirectDebitEntry::new(
                         "MND-1",
@@ -905,7 +906,7 @@ mod xsd {
                     .with_debtor_address(
                         sepa::PostalAddress::new("Wien", "AT")
                             .unwrap()
-                            .post_code("1010"),
+                            .with_post_code("1010"),
                     ),
                 ),
             )
@@ -939,14 +940,14 @@ mod xsd {
                 "CT-TIMED",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(*schema)
+            .with_schema(*schema)
             .add_group(
                 super::CreditTransferGroup::new(
                     "Acme GmbH",
                     &super::debtor(),
                     "2026-07-20T11:00:00Z".parse::<sepa::IsoDateTime>().unwrap(),
                 )
-                .kind(sepa::CreditTransferKind::Instant)
+                .with_kind(sepa::CreditTransferKind::Instant)
                 .add_entry(super::CreditTransferEntry::new(
                     "Payee",
                     super::creditor(),
@@ -988,7 +989,7 @@ mod xsd {
             let moment: sepa::IsoDateTime = moment.parse().unwrap();
             let mut group = super::CreditTransferGroup::new("Acme GmbH", &super::debtor(), moment);
             if instant {
-                group = group.kind(sepa::CreditTransferKind::Instant);
+                group = group.with_kind(sepa::CreditTransferKind::Instant);
             }
             super::Pain001Builder::new(
                 "Acme GmbH",
@@ -1057,8 +1058,8 @@ mod xsd {
         let ci = super::creditor_id();
         let group =
             super::DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, date("2026-07-20"))
-                .sequence_type(sepa::SequenceType::Frst)
-                .creditor_bic("COBADEFFXXX".parse().unwrap());
+                .with_sequence_type(sepa::SequenceType::Frst)
+                .with_creditor_bic("COBADEFFXXX".parse().unwrap());
         let entry = super::DirectDebitEntry::new(
             "MND-42",
             date("2024-06-01"),
@@ -1075,7 +1076,7 @@ mod xsd {
             "2026-07-15T09:00:00".parse().unwrap(),
             "DD-2026-07-001",
         )
-        .creditor_agent("COBADEFFXXX".parse().unwrap())
+        .with_creditor_agent("COBADEFFXXX".parse().unwrap())
         .add_group(sepa::ReversalGroup::new("DD-2026-07-001").add_entry(
             sepa::ReversalEntry::reverse(&group, &entry, sepa::ReversalReason::Ms02),
         ))
@@ -1113,7 +1114,7 @@ mod xsd {
         .add_group(
             sepa::ReversalGroup::new("DD-1").add_entry(
                 sepa::ReversalEntry::reverse(&group, &entry, sepa::ReversalReason::Ms02)
-                    .reversed_amount(2_500),
+                    .with_reversed_amount(2_500),
             ),
         )
         .build()
@@ -1226,17 +1227,17 @@ mod xsd {
                 &super::debtor(),
                 "2026-07-20T11:00:00Z".parse::<sepa::IsoDateTime>().unwrap(),
             )
-            .kind(sepa::CreditTransferKind::Instant)
-            .debtor_bic("COBADEFFXXX".parse().unwrap())
+            .with_kind(sepa::CreditTransferKind::Instant)
+            .with_debtor_bic("COBADEFFXXX".parse().unwrap())
             .add_entry(
                 super::CreditTransferEntry::new("Supplier AG", super::creditor(), 12_000, "E2E-1")
                     .with_bic("ABNANL2A".parse().unwrap())
                     .with_creditor_address(
                         sepa::PostalAddress::new("Bonn", "DE")
                             .unwrap()
-                            .street("Musterlandstrasse")
-                            .building_number("47")
-                            .post_code("53113"),
+                            .with_street("Musterlandstrasse")
+                            .with_building_number("47")
+                            .with_post_code("53113"),
                     ),
             ),
         )
@@ -1443,7 +1444,7 @@ mod xsd {
                 "DD-CI-CHG",
                 "2026-07-15T09:00:00".parse().unwrap(),
             )
-            .schema(schema)
+            .with_schema(schema)
             .add_group(
                 super::DirectDebitGroup::new(
                     "Stadtwerke GmbH",
@@ -1491,7 +1492,7 @@ mod xsd {
         )
         .add_group(
             super::CreditTransferGroup::new("Acme GmbH", &super::debtor(), date("2026-07-20"))
-                .kind(sepa::pain001::CreditTransferKind::Instant)
+                .with_kind(sepa::pain001::CreditTransferKind::Instant)
                 .add_entry(super::CreditTransferEntry::new(
                     "Payee",
                     super::creditor(),
@@ -1709,7 +1710,7 @@ fn payment_info_id_stays_within_max35text() {
         Pain001Builder::new("Acme GmbH", "SHORT", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 CreditTransferGroup::new("Acme GmbH", &debtor(), date("2026-07-20"))
-                    .payment_info_id("P".repeat(36))
+                    .with_payment_info_id("P".repeat(36))
                     .add_entry(CreditTransferEntry::new("Payee", creditor(), 100, "E2E-1")),
             )
             .build()
@@ -1740,21 +1741,21 @@ fn maximal_direct_debit() -> String {
     Pain008Builder::new(ugly, "DD-MAX", "2026-07-15T09:00:00".parse().unwrap())
         .add_group(
             DirectDebitGroup::new(ugly, &debtor(), &creditor_id(), date("2026-07-20"))
-                .creditor_bic("COBADEFFXXX".parse().unwrap())
-                .batch_booking(true)
-                .category_purpose(sepa::CategoryPurpose::Supp)
-                .creditor_address(
+                .with_creditor_bic("COBADEFFXXX".parse().unwrap())
+                .with_batch_booking(true)
+                .with_category_purpose(sepa::CategoryPurpose::Supp)
+                .with_creditor_address(
                     sepa::PostalAddress::new("Köln", "DE")
                         .unwrap()
-                        .department("Buchhaltung")
-                        .sub_department("Kreditoren")
-                        .street("Große Straße")
-                        .building_number("77a")
-                        .post_code("50667")
-                        .country_subdivision("NRW")
-                        .line("2. Obergeschoß"),
+                        .with_department("Buchhaltung")
+                        .with_sub_department("Kreditoren")
+                        .with_street("Große Straße")
+                        .with_building_number("77a")
+                        .with_post_code("50667")
+                        .with_country_subdivision("NRW")
+                        .add_line("2. Obergeschoß"),
                 )
-                .ultimate_creditor(
+                .with_ultimate_creditor(
                     sepa::Party::new("Fürst & Co").with_organisation_id("CUST-1", Some("Kürzel")),
                 )
                 .add_entry(
@@ -1775,7 +1776,7 @@ fn maximal_direct_debit() -> String {
                     .with_debtor_address(
                         sepa::PostalAddress::new("Zürich", "CH")
                             .unwrap()
-                            .line("Bürogebäude"),
+                            .add_line("Bürogebäude"),
                     )
                     .with_amendment(
                         sepa::pain008::MandateAmendment::mandate_id_changed("OLD-1")
@@ -1807,22 +1808,22 @@ fn maximal_credit_transfer() -> String {
     Pain001Builder::new(ugly, "CT-MAX", "2026-07-15T09:00:00".parse().unwrap())
         .add_group(
             CreditTransferGroup::new(ugly, &debtor(), date("2026-07-20"))
-                .debtor_bic("COBADEFFXXX".parse().unwrap())
-                .batch_booking(false)
-                .category_purpose(sepa::CategoryPurpose::Sala)
-                .debtor_address(
+                .with_debtor_bic("COBADEFFXXX".parse().unwrap())
+                .with_batch_booking(false)
+                .with_category_purpose(sepa::CategoryPurpose::Sala)
+                .with_debtor_address(
                     sepa::PostalAddress::new("Köln", "DE")
                         .unwrap()
-                        .street("Größe"),
+                        .with_street("Größe"),
                 )
-                .ultimate_debtor(sepa::Party::new("Mütterlich GmbH"))
+                .with_ultimate_debtor(sepa::Party::new("Mütterlich GmbH"))
                 .add_entry(
                     CreditTransferEntry::new(ugly, creditor(), 100, "E2E-1")
                         .with_bic("ABNANL2A".parse().unwrap())
                         .with_creditor_address(
                             sepa::PostalAddress::new("Zürich", "CH")
                                 .unwrap()
-                                .line("Bürogebäude"),
+                                .add_line("Bürogebäude"),
                         )
                         .with_ultimate_creditor(sepa::Party::new("Endbegünstigter"))
                         .with_purpose(sepa::Purpose::Other("RENT".to_owned()))
@@ -1852,24 +1853,24 @@ fn maximal_cancellation() -> String {
         Party::new(ugly).with_organisation_id("CUST-4711", Some("Größe")),
         validate_bic("COBADEFFXXX").unwrap(),
         OriginalMessage::new("DD-MAX", "pain.008.001.08")
-            .created_at("2026-07-15T09:00:00".parse().unwrap())
-            .totals(2, 15_000),
+            .with_created_at("2026-07-15T09:00:00".parse().unwrap())
+            .with_totals(2, 15_000),
     )
-    .case_id("CASE-MAX")
+    .with_case_id("CASE-MAX")
     .add_group(
         CancellationGroup::new("PMT-MAX")
-            .payment_cancellation_id("PC-MAX")
+            .with_payment_cancellation_id("PC-MAX")
             .add_entry(
                 CancellationEntry::new("E2E-1", CancellationReason::Dupl)
-                    .cancellation_id("CX-1")
-                    .original_instruction_id("INSTR-1")
-                    .original_amount(7_500)
-                    .additional_info("Doppelte Einreichung für Jörg Groß"),
+                    .with_cancellation_id("CX-1")
+                    .with_original_instruction_id("INSTR-1")
+                    .with_original_amount(7_500)
+                    .with_additional_info("Doppelte Einreichung für Jörg Groß"),
             )
             .add_entry(
                 CancellationEntry::new("E2E-2", "XY99".parse().unwrap())
-                    .original_amount(7_500)
-                    .additional_info("Größe & Söhne"),
+                    .with_original_amount(7_500)
+                    .with_additional_info("Größe & Söhne"),
             ),
     )
     .build()
@@ -1879,7 +1880,7 @@ fn maximal_cancellation() -> String {
 fn maximal_reversal() -> String {
     let ugly = "Jörg Groß & Söhne";
     let group = DirectDebitGroup::new(ugly, &debtor(), &creditor_id(), date("2026-07-20"))
-        .creditor_bic("COBADEFFXXX".parse().unwrap());
+        .with_creditor_bic("COBADEFFXXX".parse().unwrap());
     let entry = DirectDebitEntry::new(
         "MND-42",
         date("2024-06-01"),
@@ -2361,8 +2362,8 @@ fn restored_parties_are_checked_at_every_payment_position() {
                 );
                 match position {
                     0 => {
-                        ct_group = ct_group.ultimate_debtor(party.clone());
-                        dd_group = dd_group.ultimate_creditor(party.clone());
+                        ct_group = ct_group.with_ultimate_debtor(party.clone());
+                        dd_group = dd_group.with_ultimate_creditor(party.clone());
                     }
                     1 => {
                         ct_entry = ct_entry.with_ultimate_debtor(party.clone());
@@ -2378,14 +2379,14 @@ fn restored_parties_are_checked_at_every_payment_position() {
                     "CT-PARTY",
                     "2026-07-19T12:00:00Z".parse().unwrap(),
                 )
-                .charset(policy)
+                .with_charset(policy)
                 .add_group(ct_group.add_entry(ct_entry));
                 let dd = Pain008Builder::new(
                     "Creditor",
                     "DD-PARTY",
                     "2026-07-19T12:00:00Z".parse().unwrap(),
                 )
-                .charset(policy)
+                .with_charset(policy)
                 .add_group(dd_group.add_entry(dd_entry));
                 let mut sink = b"existing".to_vec();
                 assert_writer_boundary(
@@ -2482,8 +2483,8 @@ fn purpose_codes_are_checked_before_buffered_or_streamed_output() {
                     date("2026-07-20"),
                 );
                 if group_code {
-                    ct_group = ct_group.category_purpose(category.clone());
-                    dd_group = dd_group.category_purpose(category.clone());
+                    ct_group = ct_group.with_category_purpose(category.clone());
+                    dd_group = dd_group.with_category_purpose(category.clone());
                 } else {
                     ct_entry = ct_entry.with_purpose(purpose.clone());
                     dd_entry = dd_entry.with_purpose(purpose.clone());
@@ -2540,8 +2541,8 @@ fn restored_recall_parties_are_checked_before_output() {
                     recipient,
                     sepa::OriginalMessage::new("ORIGINAL-1", "pain.008.001.08"),
                 )
-                .case_id("CASE-1")
-                .charset(policy)
+                .with_case_id("CASE-1")
+                .with_charset(policy)
                 .cancel_whole_message(sepa::CancellationReason::Cust);
                 let mut sink = b"existing".to_vec();
                 assert_writer_boundary(
@@ -2617,7 +2618,7 @@ fn restored_remittance_is_checked_by_both_payment_writers() {
             ct_entry.remittance = Some(restored.clone());
             let ct =
                 Pain001Builder::new("Debtor", "CT-RMT", "2026-07-19T12:00:00Z".parse().unwrap())
-                    .charset(policy)
+                    .with_charset(policy)
                     .add_group(
                         CreditTransferGroup::new("Debtor", &debtor(), date("2026-07-20"))
                             .add_entry(ct_entry),
@@ -2636,7 +2637,7 @@ fn restored_remittance_is_checked_by_both_payment_writers() {
                 "DD-RMT",
                 "2026-07-19T12:00:00Z".parse().unwrap(),
             )
-            .charset(policy)
+            .with_charset(policy)
             .add_group(
                 DirectDebitGroup::new("Creditor", &creditor(), &creditor_id(), date("2026-07-20"))
                     .add_entry(dd_entry),
@@ -2794,7 +2795,7 @@ fn original_recall_totals_obey_the_pinned_schema_bounds() {
         (1, i64::MIN, false),
     ] {
         let original =
-            sepa::OriginalMessage::new("ORIGINAL-1", "pain.008.001.08").totals(count, amount);
+            sepa::OriginalMessage::new("ORIGINAL-1", "pain.008.001.08").with_totals(count, amount);
         #[cfg(feature = "serde")]
         let originals = [
             original.clone(),
@@ -2831,7 +2832,7 @@ fn every_writer_refuses_invalid_reference_positions_before_output() {
         for policy in [sepa::CharsetPolicy::Strict, sepa::CharsetPolicy::default()] {
             macro_rules! refuse {
                 ($builder:expr, $location:expr) => {{
-                    let builder = $builder.charset(policy);
+                    let builder = $builder.with_charset(policy);
                     let mut sink = b"existing".to_vec();
                     assert_writer_boundary(
                         builder.build(),
@@ -2862,7 +2863,7 @@ fn every_writer_refuses_invalid_reference_positions_before_output() {
                     Pain001Builder::new("Debtor", value(0), "2026-07-15T09:00:00".parse().unwrap())
                         .add_group(
                             CreditTransferGroup::new("Debtor", &debtor(), date("2026-07-20"))
-                                .payment_info_id(value(1))
+                                .with_payment_info_id(value(1))
                                 .add_entry(ct_entry)
                         ),
                     match position {
@@ -2893,7 +2894,7 @@ fn every_writer_refuses_invalid_reference_positions_before_output() {
                             &creditor_id(),
                             date("2026-07-20")
                         )
-                        .payment_info_id(value(1))
+                        .with_payment_info_id(value(1))
                         .add_entry(dd_entry)
                     ),
                     match position {
@@ -2925,7 +2926,7 @@ fn every_writer_refuses_invalid_reference_positions_before_output() {
                     )
                     .add_group(
                         sepa::ReversalGroup::new(value(2))
-                            .reversal_payment_info_id(value(3))
+                            .with_reversal_payment_info_id(value(3))
                             .add_entry(sepa::ReversalEntry::new(
                                 value(4),
                                 100,
@@ -2963,14 +2964,14 @@ fn every_writer_refuses_invalid_reference_positions_before_output() {
                         recipient,
                         sepa::OriginalMessage::new(value(2), value(3)),
                     )
-                    .case_id(value(1))
+                    .with_case_id(value(1))
                     .add_group(
                         sepa::CancellationGroup::new(value(6))
-                            .payment_cancellation_id(value(7))
+                            .with_payment_cancellation_id(value(7))
                             .add_entry(
                                 sepa::CancellationEntry::new(value(8), reason)
-                                    .cancellation_id(value(9))
-                                    .original_instruction_id(value(10))
+                                    .with_cancellation_id(value(9))
+                                    .with_original_instruction_id(value(10))
                             )
                     ),
                     match position {

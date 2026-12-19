@@ -1,4 +1,16 @@
 {% extends "base.html" %}
+{% block extra_head %}
+{%- if section.extra.faq %}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{%- for item in section.extra.faq %}
+ {"@type":"Question","name":{{ item.q | json_encode | safe }},
+  "acceptedAnswer":{"@type":"Answer","text":{{ item.a | replace(from="`", to="") | json_encode | safe }}}}{% if not loop.last %},{% endif %}
+{%- endfor %}
+]}
+</script>
+{%- endif %}
+{% endblock %}
 {% block content %}
 <section class="hero">
   <div class="wrap">
@@ -11,7 +23,7 @@
       <a class="btn" href="{{ config.extra.api_url }}">API reference</a>
     </div>
 
-    <pre class="install"><code>cargo add sepa@0.11</code></pre>
+    <pre class="install"><code>cargo add sepa@0.12</code></pre>
 
     <p class="badges">
       <a href="{{ config.extra.crate_url }}"><img alt="Latest version on crates.io" height="20" loading="lazy" decoding="async" src="https://img.shields.io/crates/v/sepa.svg"></a>
@@ -24,5 +36,14 @@
 
 <section class="wrap prose">
   {{ section.content | safe }}
+  {%- if section.extra.faq %}
+  <h2 id="faq">FAQ</h2>
+  {%- for item in section.extra.faq %}
+  <p><strong>{{ item.q }}</strong><br>
+  {{ item.a | markdown(inline=true) | safe }}
+  {%- if item.link %} See <a href="{{ get_url(path=item.link) | safe }}">{{ item.link_text }}</a>.{% endif %}</p>
+  {%- endfor %}
+  {%- endif %}
+  <p><a href="{{ get_url(path='@/docs/_index.md') | safe }}">Read the documentation →</a></p>
 </section>
 {% endblock %}

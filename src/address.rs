@@ -11,22 +11,15 @@
 //! |---|---|---|
 //! | **Structured** | dedicated elements only — `StrtNm`, `BldgNb`, `PstCd`, `TwnNm`, `Ctry` | preferred |
 //! | **Hybrid** | `TwnNm` + `Ctry` plus up to two free-text `AdrLine`s | permitted |
-//! | **Unstructured** | free-text `AdrLine` | still permitted; no replacement cutoff set |
+//! | **Unstructured** | free-text `AdrLine` | permitted |
 //!
 //! ## Which form to send
 //!
-//! The September update removed the November cutoff across all five schemes.
-//! Library structured/hybrid scope is not a universal EPC prohibition.
-//!
-//! `TwnNm` and `Ctry` are mandatory for structured/hybrid forms. Constructor and
-//! serde enforce these required fields; optional limits/charset are checked at use.
-//!
-//! Free-text-only input is outside this type's scope. Obtain required data or use
-//! a suitable implementation; omit only if applicable obligations permit it.
-//! Never invent a town to pass construction.
-//!
-//! This type therefore **cannot represent an unstructured address**: [`new`]
-//! takes town/country. It does not completely validate all later optional inputs.
+//! This library emits structured and hybrid addresses only; that is library
+//! scope, not an EPC prohibition. [`new`] takes `TwnNm` and `Ctry`, so an
+//! **unstructured address cannot be represented**; the constructor and serde
+//! enforce both. Optional fields are checked when the message is built. Never
+//! invent a town to pass construction.
 //!
 //! [`new`]: PostalAddress::new
 //!
@@ -37,8 +30,7 @@
 //! `PostalAddress24`, which adds `BldgNm`, `Flr`, `PstBx`, `Room`, `TwnLctnNm`
 //! and `DstrctNm`. Only the elements common to both are exposed here, so one
 //! address value has a shared element vocabulary; build-time validation still
-//! applies to its contents for the selected schema. Those
-//! extras are outside the EPC's own address guidance anyway.
+//! applies to its contents for the selected schema.
 //!
 //! The legacy Deutsche Kreditwirtschaft schemas are the exception: their
 //! `PostalAddressSEPA` type holds nothing but `Ctry` and two address lines, so
@@ -52,13 +44,13 @@
 //!
 //! // Structured — the form to aim for.
 //! let structured = PostalAddress::new("Berlin", "DE")?
-//!     .street("Unter den Linden")
-//!     .building_number("77")
-//!     .post_code("10117");
+//!     .with_street("Unter den Linden")
+//!     .with_building_number("77")
+//!     .with_post_code("10117");
 //! assert_eq!(structured.format(), AddressFormat::Structured);
 //!
 //! // Hybrid — the leftovers stay in an address line.
-//! let hybrid = PostalAddress::new("Berlin", "DE")?.line("Unter den Linden 77");
+//! let hybrid = PostalAddress::new("Berlin", "DE")?.add_line("Unter den Linden 77");
 //! assert_eq!(hybrid.format(), AddressFormat::Hybrid);
 //!
 //! // A country that is not a country is refused at construction.
@@ -162,9 +154,9 @@ pub enum AddressFormat {
 /// use sepa::PostalAddress;
 ///
 /// let address = PostalAddress::new("Berlin", "DE")?
-///     .street("Unter den Linden")
-///     .building_number("77")
-///     .post_code("10117");
+///     .with_street("Unter den Linden")
+///     .with_building_number("77")
+///     .with_post_code("10117");
 ///
 /// assert_eq!(address.town_name(), "Berlin");
 /// assert_eq!(address.country(), "DE");
@@ -267,42 +259,42 @@ impl PostalAddress {
 
     /// Set `StrtNm` — the street name, without the number.
     #[must_use]
-    pub fn street(mut self, street: impl Into<String>) -> Self {
+    pub fn with_street(mut self, street: impl Into<String>) -> Self {
         self.street = Some(street.into());
         self
     }
 
     /// Set `BldgNb` — the building number, without the street.
     #[must_use]
-    pub fn building_number(mut self, number: impl Into<String>) -> Self {
+    pub fn with_building_number(mut self, number: impl Into<String>) -> Self {
         self.building_number = Some(number.into());
         self
     }
 
     /// Set `PstCd` — the postal code.
     #[must_use]
-    pub fn post_code(mut self, code: impl Into<String>) -> Self {
+    pub fn with_post_code(mut self, code: impl Into<String>) -> Self {
         self.post_code = Some(code.into());
         self
     }
 
     /// Set `CtrySubDvsn` — state, province or canton.
     #[must_use]
-    pub fn country_subdivision(mut self, subdivision: impl Into<String>) -> Self {
+    pub fn with_country_subdivision(mut self, subdivision: impl Into<String>) -> Self {
         self.country_subdivision = Some(subdivision.into());
         self
     }
 
     /// Set `Dept` — the department within the organisation.
     #[must_use]
-    pub fn department(mut self, department: impl Into<String>) -> Self {
+    pub fn with_department(mut self, department: impl Into<String>) -> Self {
         self.department = Some(department.into());
         self
     }
 
     /// Set `SubDept` — the sub-department within the department.
     #[must_use]
-    pub fn sub_department(mut self, sub_department: impl Into<String>) -> Self {
+    pub fn with_sub_department(mut self, sub_department: impl Into<String>) -> Self {
         self.sub_department = Some(sub_department.into());
         self
     }
@@ -313,7 +305,7 @@ impl PostalAddress {
     /// [`MAX_ADDRESS_LINES`] are permitted; a third is rejected by `build()`
     /// rather than silently dropped.
     #[must_use]
-    pub fn line(mut self, line: impl Into<String>) -> Self {
+    pub fn add_line(mut self, line: impl Into<String>) -> Self {
         self.lines.push(line.into());
         self
     }
@@ -332,8 +324,38 @@ impl PostalAddress {
 
     /// The street name (`StrtNm`), if set.
     #[must_use]
-    pub fn street_name(&self) -> Option<&str> {
+    pub fn street(&self) -> Option<&str> {
         self.street.as_deref()
+    }
+
+    /// The building number (`BldgNb`), if set.
+    #[must_use]
+    pub fn building_number(&self) -> Option<&str> {
+        self.building_number.as_deref()
+    }
+
+    /// The post code (`PstCd`), if set.
+    #[must_use]
+    pub fn post_code(&self) -> Option<&str> {
+        self.post_code.as_deref()
+    }
+
+    /// The country subdivision (`CtrySubDvsn`), if set.
+    #[must_use]
+    pub fn country_subdivision(&self) -> Option<&str> {
+        self.country_subdivision.as_deref()
+    }
+
+    /// The department (`Dept`), if set.
+    #[must_use]
+    pub fn department(&self) -> Option<&str> {
+        self.department.as_deref()
+    }
+
+    /// The sub-department (`SubDept`), if set.
+    #[must_use]
+    pub fn sub_department(&self) -> Option<&str> {
+        self.sub_department.as_deref()
     }
 
     /// The free-text address lines (`AdrLine`), in order.
@@ -349,9 +371,9 @@ impl PostalAddress {
     /// ```
     /// use sepa::address::{AddressFormat, PostalAddress};
     ///
-    /// let a = PostalAddress::new("Berlin", "DE")?.street("Hauptstrasse");
+    /// let a = PostalAddress::new("Berlin", "DE")?.with_street("Hauptstrasse");
     /// assert_eq!(a.format(), AddressFormat::Structured);
-    /// assert_eq!(a.line("2. OG").format(), AddressFormat::Hybrid);
+    /// assert_eq!(a.add_line("2. OG").format(), AddressFormat::Hybrid);
     /// # Ok::<(), sepa::address::AddressError>(())
     /// ```
     #[must_use]
@@ -530,12 +552,12 @@ mod tests {
     fn format_reports_structured_versus_hybrid() {
         let structured = PostalAddress::new("Berlin", "DE")
             .unwrap()
-            .street("Unter den Linden")
-            .building_number("77")
-            .post_code("10117");
+            .with_street("Unter den Linden")
+            .with_building_number("77")
+            .with_post_code("10117");
         assert_eq!(structured.format(), AddressFormat::Structured);
         assert_eq!(
-            structured.clone().line("2. OG").format(),
+            structured.clone().add_line("2. OG").format(),
             AddressFormat::Hybrid
         );
     }
@@ -547,13 +569,13 @@ mod tests {
         let xml = render(
             &PostalAddress::new("Berlin", "DE")
                 .unwrap()
-                .department("Buchhaltung")
-                .sub_department("Kreditoren")
-                .street("Unter den Linden")
-                .building_number("77")
-                .post_code("10117")
-                .country_subdivision("BE")
-                .line("Aufgang C"),
+                .with_department("Buchhaltung")
+                .with_sub_department("Kreditoren")
+                .with_street("Unter den Linden")
+                .with_building_number("77")
+                .with_post_code("10117")
+                .with_country_subdivision("BE")
+                .add_line("Aufgang C"),
         );
         assert_eq!(
             xml,
@@ -577,7 +599,7 @@ mod tests {
         let xml = render(
             &PostalAddress::new("München", "DE")
                 .unwrap()
-                .street("Straße & Weg"),
+                .with_street("Straße & Weg"),
         );
         assert!(xml.contains("<StrtNm>Strasse + Weg</StrtNm>"));
         assert!(xml.contains("<TwnNm>Muenchen</TwnNm>"));
@@ -600,7 +622,7 @@ mod tests {
         assert!(matches!(
             at(PostalAddress::new("Berlin", "DE")
                 .unwrap()
-                .street("A".repeat(71))),
+                .with_street("A".repeat(71))),
             Err(ValidationError::TooLong {
                 field: "PstlAdr/StrtNm",
                 max: 70,
@@ -610,7 +632,7 @@ mod tests {
         assert!(matches!(
             at(PostalAddress::new("Berlin", "DE")
                 .unwrap()
-                .building_number("7".repeat(17))),
+                .with_building_number("7".repeat(17))),
             Err(ValidationError::TooLong {
                 field: "PstlAdr/BldgNb",
                 max: 16,
@@ -636,11 +658,11 @@ mod tests {
         let policy = CharsetPolicy::default();
         let two = PostalAddress::new("Berlin", "DE")
             .unwrap()
-            .line("one")
-            .line("two");
+            .add_line("one")
+            .add_line("two");
         assert!(two.validate(policy).is_ok());
         assert_eq!(
-            two.line("three").validate(policy),
+            two.add_line("three").validate(policy),
             Err(ValidationError::TooMany {
                 field: "PstlAdr/AdrLine",
                 max: 2,
@@ -654,7 +676,7 @@ mod tests {
         assert!(matches!(
             PostalAddress::new("Berlin", "DE")
                 .unwrap()
-                .street("   ")
+                .with_street("   ")
                 .validate(CharsetPolicy::default()),
             Err(ValidationError::Empty {
                 field: "PstlAdr/StrtNm"
@@ -708,9 +730,36 @@ mod tests {
     fn serde_round_trips() {
         let a = PostalAddress::new("Berlin", "DE")
             .unwrap()
-            .street("Unter den Linden")
-            .line("Aufgang C");
+            .with_street("Unter den Linden")
+            .add_line("Aufgang C");
         let json = serde_json::to_string(&a).unwrap();
         assert_eq!(serde_json::from_str::<PostalAddress>(&json).unwrap(), a);
+    }
+
+    #[test]
+    fn read_back_every_part() {
+        let a = PostalAddress::new("Berlin", "de")
+            .unwrap()
+            .with_department("Buchhaltung")
+            .with_sub_department("Debitoren")
+            .with_street("Unter den Linden")
+            .with_building_number("77")
+            .with_post_code("10117")
+            .with_country_subdivision("BE")
+            .add_line("2. OG");
+        assert_eq!(a.town_name(), "Berlin");
+        assert_eq!(a.country(), "DE");
+        assert_eq!(a.department(), Some("Buchhaltung"));
+        assert_eq!(a.sub_department(), Some("Debitoren"));
+        assert_eq!(a.street(), Some("Unter den Linden"));
+        assert_eq!(a.building_number(), Some("77"));
+        assert_eq!(a.post_code(), Some("10117"));
+        assert_eq!(a.country_subdivision(), Some("BE"));
+        assert_eq!(a.lines(), ["2. OG"]);
+        let bare = PostalAddress::new("Berlin", "DE").unwrap();
+        assert_eq!(
+            (bare.street(), bare.post_code(), bare.department()),
+            (None, None, None)
+        );
     }
 }

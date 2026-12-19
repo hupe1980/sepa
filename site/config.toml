@@ -1,6 +1,6 @@
 base_url = "https://hupe1980.github.io/sepa"
-title = "sepa — SEPA payments for Rust"
-description = "SEPA payment messages for Rust: checked identifiers, XML builders, bank-report parsers and integer money."
+title = "sepa — SEPA XML payment files for Rust (pain.001, pain.008, camt.053)"
+description = "SEPA XML for Rust: IBAN/BIC validation, pain.001 and pain.008 builders, pain.002 and camt.053 parsers, EPC rule checks."
 
 default_language = "en"
 compile_sass = false

@@ -6,11 +6,10 @@
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#-license)
 [![MSRV](https://img.shields.io/badge/rustc-1.88+-orange.svg)](https://blog.rust-lang.org/2025/06/26/Rust-1.88.0/)
 
-> 🏦 **SEPA payment utilities for Rust.**
+> 🏦 **SEPA XML payment files for Rust.**
 > ⚡ No transport or async runtime. 🔢 Integer monetary arithmetic.
 > 📅 No hand-formatted dates — and no defaulted ones.
-> ✅ Generated fixtures are checked in CI against pinned ISO 20022 XSDs and
-> German GBIC 5 subsets. This is evidence, not certification of every possible input.
+> ✅ CI checks generated files against pinned ISO 20022 XSDs and German GBIC 5 subsets.
 
 ---
 
@@ -49,7 +48,7 @@ covered:
 | **SCT Inst** — Instant Credit Transfer | pain.001 `INST`, incl. scheduled | ✅ |
 | **SDD Core** | pain.008 out · pain.007 reversal · pain.002, camt.05x back | ✅ |
 | **SDD B2B** | pain.008 `B2B` | ✅ |
-| **OCT Inst** — One-Leg Out Instant | the same three messages, `EOLO` rules | ✅ |
+| **OCT Inst** — One-Leg Out Instant | pain.001 `EOLO` · pain.002, camt.05x back | ✅ |
 
 DK-profile Verification of Payee *results* are interpreted from pain.002. VoP, SRTP and SPAA
 *requests* are REST APIs and are out of scope — see the scope table below.
@@ -60,10 +59,21 @@ Common types are re-exported at the crate root.
 
 ---
 
+## 📊 Status
+
+**Proven in CI:** every emitted schema version validates against its pinned
+ISO 20022 XSD, and the default SCT/SDD output also against the German GBIC 5
+subsets; `build()` enforces the EPC rules the XSDs miss; readers are fuzzed and
+never invent an amount; IBANs match SWIFT Registry r103 and its 78 examples.
+
+**Not proven:** acceptance by a particular bank (cut-offs, bank-specific
+rules), any certification, and anything on the wire: the crate builds and
+reads XML, it does not send it. Builders do not run an XSD validator at runtime.
+
 ## 🚀 Quick start
 
 ```sh
-cargo add sepa@0.11
+cargo add sepa@0.12
 ```
 
 Optional features: `serde`, `time` — see [Dependencies](#-dependencies).
@@ -75,43 +85,45 @@ use sepa::{
     validate_creditor_id, validate_iban,
 };
 
-let creditor = validate_iban("DE89 3704 0044 0532 0130 00")?;
-let debtor   = validate_iban("NL91ABNA0417164300")?;
-let ci       = validate_creditor_id("DE98ZZZ09999999999")?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let creditor = validate_iban("DE89 3704 0044 0532 0130 00")?;
+    let debtor   = validate_iban("NL91ABNA0417164300")?;
+    let ci       = validate_creditor_id("DE98ZZZ09999999999")?;
 
-// pain.001 — Überweisung
-let ct = Pain001Builder::new("Acme GmbH", "CT-2026-07-001", "2026-07-15T09:00:00".parse()?)
-    .add_group(
-        CreditTransferGroup::new("Acme GmbH", &creditor, IsoDate::new(2026, 7, 20)?)   // typed, never a string
-            .add_entry(
-                CreditTransferEntry::new("Supplier AG", debtor.clone(), 12_000, "INV-001")
-                    .with_description("Rechnung 2026-07"), // 12_000 ct, never f64
-            ),
-    )
-    .build()?;
+    // pain.001 — Überweisung
+    let ct = Pain001Builder::new("Acme GmbH", "CT-2026-07-001", "2026-07-15T09:00:00".parse()?)
+        .add_group(
+            CreditTransferGroup::new("Acme GmbH", &creditor, IsoDate::new(2026, 7, 20)?)   // typed, never a string
+                .add_entry(
+                    CreditTransferEntry::new("Supplier AG", debtor.clone(), 12_000, "INV-001")
+                        .with_description("Rechnung 2026-07"), // 12_000 ct, never f64
+                ),
+        )
+        .build()?;
 
-// pain.008 — a collection run with FRST and RCUR in ONE file.
-// SeqTp lives on the group, so each sequence type needs its own.
-let dd = Pain008Builder::new("Stadtwerke GmbH", "DD-2026-07-001", "2026-07-15T09:00:00".parse()?)
-    .add_group(
-        DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 20)?)
-            .sequence_type(SequenceType::Frst)
-            .add_entry(DirectDebitEntry::new(
-                "MND-1", "2026-06-01".parse()?, "Neu Kunde", debtor.clone(), 5_000, "E2E-1",
-            )),
-    )
-    .add_group(
-        DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 18)?)
-            .sequence_type(SequenceType::Rcur)
-            .add_entry(DirectDebitEntry::new(
-                "MND-2", "2024-06-01".parse()?, "Alt Kunde", debtor, 7_500, "E2E-2",
-            )),
-    )
-    .build()?;
+    // pain.008 — a collection run with FRST and RCUR in ONE file.
+    // SeqTp lives on the group, so each sequence type needs its own.
+    let dd = Pain008Builder::new("Stadtwerke GmbH", "DD-2026-07-001", "2026-07-15T09:00:00".parse()?)
+        .add_group(
+            DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 20)?)
+                .with_sequence_type(SequenceType::Frst)
+                .add_entry(DirectDebitEntry::new(
+                    "MND-1", "2026-06-01".parse()?, "Neu Kunde", debtor.clone(), 5_000, "E2E-1",
+                )),
+        )
+        .add_group(
+            DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 18)?)
+                .with_sequence_type(SequenceType::Rcur)
+                .add_entry(DirectDebitEntry::new(
+                    "MND-2", "2024-06-01".parse()?, "Alt Kunde", debtor, 7_500, "E2E-2",
+                )),
+        )
+        .build()?;
 
-assert!(dd.contains("<SeqTp>FRST</SeqTp>") && dd.contains("<SeqTp>RCUR</SeqTp>"));
-# let _ = ct;
-# Ok::<(), Box<dyn std::error::Error>>(())
+    assert!(ct.contains("<InstdAmt Ccy=\"EUR\">120.00</InstdAmt>"));
+    assert!(dd.contains("<SeqTp>FRST</SeqTp>") && dd.contains("<SeqTp>RCUR</SeqTp>"));
+    Ok(())
+}
 ```
 
 `build()` returns a `Result` — the batch is checked against the EPC rules
@@ -125,22 +137,16 @@ defaults** — see [Design](#-design).
 
 ## 💡 Design
 
-Readers require an ISO `Document`, exactly one matching body and an explicitly
-supported resolved namespace. Missing/unknown namespaces, foreign lookalikes and
-malformed trailing input are refused; there is no tolerant mode. All five readers
-expose `parse_*_with_limits` with shared positive finite `ParseLimits`.
-Defaults bound input (32 MiB), nodes (250,000), depth (256), text and attributes;
-these are intake limits, not process-RSS or CPU guarantees.
-
-Currency and direction are not guessed. Raw money survives unreadable and empty
-values; signing refuses negative or contradictory observations. Charge inclusion
-must be resolved separately before posting. Serde cannot restore trusted derived
-detail signing. See [reader contracts](https://hupe1980.github.io/sepa/docs/reader-contracts/).
+Readers accept only an ISO `Document` in an explicitly supported namespace;
+there is no tolerant mode. `ParseLimits` bounds input size, node count and depth
+(defaults: 32 MiB, 250,000, 256). Currency and direction are never guessed, and
+raw values survive when a typed one cannot be read. See
+[reader contracts](https://hupe1980.github.io/sepa/docs/reader-contracts/).
 
 **Message IDs, creation timestamps and payment dates are caller inputs.** Supply
 durable IDs, record the creation timestamp with the run and choose dates;
-`IsoDate::is_target_day()` and `plus_target_days()` apply the TARGET closing
-days. The crate never reads the clock, so identical inputs give a
+`IsoDate::is_target_day()`, `next_target_day()` and `plus_target_days()` apply
+the TARGET closing days. The crate never reads the clock, so identical inputs give a
 byte-identical file — a run can be replayed and compared with what it submitted.
 
 **Logs stay free of account numbers.** `Iban` and the readers' `AccountId`
@@ -179,11 +185,13 @@ the bank:
 ```rust
 use sepa::{Iban, RfReference, creditor_id_check_digits, iban_check_digits};
 
-assert_eq!(Iban::from_bban("DE", "3704 0044 0532 0130 00")?.as_str(), "DE89370400440532013000");
-assert_eq!(iban_check_digits("NL", "ABNA0417164300"), "91");
-assert_eq!(creditor_id_check_digits("09999999999", "DE"), "98");
-assert_eq!(RfReference::generate("2348231")?.as_str(), "RF712348231");
-# Ok::<(), Box<dyn std::error::Error>>(())
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(Iban::from_bban("DE", "3704 0044 0532 0130 00")?.as_str(), "DE89370400440532013000");
+    assert_eq!(iban_check_digits("NL", "ABNA0417164300"), "91");
+    assert_eq!(creditor_id_check_digits("09999999999", "DE"), "98");
+    assert_eq!(RfReference::generate("2348231")?.as_str(), "RF712348231");
+    Ok(())
+}
 ```
 
 **A stricter validator is not a safer one.** ISO 9362:2022 widened the BIC's
@@ -195,10 +203,12 @@ by name rather than emitting a document the XSD rejects:
 ```rust
 use sepa::{BicPattern, validate_bic};
 
-let modern = validate_bic("E097AEXX")?;             // valid since ISO 9362:2022
-assert!(modern.fits(BicPattern::Alphanumeric));     // pain.008.001.08 takes it
-assert!(!modern.fits(BicPattern::LettersOnly));     // pain.008.001.02 cannot
-# Ok::<(), Box<dyn std::error::Error>>(())
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let modern = validate_bic("E097AEXX")?;             // valid since ISO 9362:2022
+    assert!(modern.fits(BicPattern::Alphanumeric));     // pain.008.001.08 takes it
+    assert!(!modern.fits(BicPattern::LettersOnly));     // pain.008.001.02 cannot
+    Ok(())
+}
 ```
 
 **One scheme's rule is another's rejection.** The five EPC payment schemes
@@ -208,62 +218,68 @@ not the message. Combinations the rulebooks forbid are refused by name:
 ```rust
 use sepa::{ChargeBearer, CreditTransferEntry, CreditTransferGroup, CreditTransferKind,
            IsoDate, Pain001Builder, ValidationError, validate_iban};
-# let debtor = validate_iban("DE89370400440532013000")?;
-# let payee  = validate_iban("NL91ABNA0417164300")?;
-# let day    = IsoDate::new(2026, 7, 20)?;
 
-// OCT Inst — the euro leg of a payment leaving SEPA, paying out in USD.
-let xml = Pain001Builder::new("Acme GmbH", "OCT-001", "2026-07-15T09:00:00".parse()?)
-    .add_group(
-        CreditTransferGroup::new("Acme GmbH", &debtor, day)
-            .kind(CreditTransferKind::OneLegOutInstant)
-            .add_entry(
-                CreditTransferEntry::new("Payee", payee.clone(), 5_000, "OCT-1")
-                    .with_currency("USD".parse()?)          // AT-T003/T004
-                    .with_non_euro_leg_currency("USD".parse()?), // AT-T020
-            ),
-    )
-    .build()?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let debtor = validate_iban("DE89370400440532013000")?;
+    let payee  = validate_iban("NL91ABNA0417164300")?;
+    let day    = IsoDate::new(2026, 7, 20)?;
 
-assert!(xml.contains("<SvcLvl><Cd>EOLO</Cd></SvcLvl>"));
-assert!(xml.contains("<ChrgBr>SHAR</ChrgBr>"));   // SLEV is *forbidden* here
-assert!(xml.contains("<InstrForCdtrAgt><InstrInf>USD</InstrInf></InstrForCdtrAgt>"));
+    // OCT Inst — the euro leg of a payment leaving SEPA, paying out in USD.
+    let xml = Pain001Builder::new("Acme GmbH", "OCT-001", "2026-07-15T09:00:00".parse()?)
+        .add_group(
+            CreditTransferGroup::new("Acme GmbH", &debtor, day)
+                .with_kind(CreditTransferKind::OneLegOutInstant)
+                .add_entry(
+                    CreditTransferEntry::new("Payee", payee.clone(), 5_000, "OCT-1")
+                        .with_currency("USD".parse()?)          // AT-T003/T004
+                        .with_non_euro_leg_currency("USD".parse()?), // AT-T020
+                ),
+        )
+        .build()?;
 
-// The same charge bearer under SEPA, where only SLEV is legal:
-let err = Pain001Builder::new("Acme GmbH", "CT-001", "2026-07-15T09:00:00".parse()?)
-    .add_group(
-        CreditTransferGroup::new("Acme GmbH", &debtor, day)
-            .charge_bearer(ChargeBearer::Shar)
-            .add_entry(CreditTransferEntry::new("Payee", payee, 5_000, "E2E-1")),
-    )
-    .build()
-    .unwrap_err();
-assert!(matches!(err.kind, ValidationError::ChargeBearerNotAllowed { .. }));
-# Ok::<(), Box<dyn std::error::Error>>(())
+    assert!(xml.contains("<SvcLvl><Cd>EOLO</Cd></SvcLvl>"));
+    assert!(xml.contains("<ChrgBr>SHAR</ChrgBr>"));   // SLEV is *forbidden* here
+    assert!(xml.contains("<InstrForCdtrAgt><InstrInf>USD</InstrInf></InstrForCdtrAgt>"));
+
+    // The same charge bearer under SEPA, where only SLEV is legal:
+    let err = Pain001Builder::new("Acme GmbH", "CT-001", "2026-07-15T09:00:00".parse()?)
+        .add_group(
+            CreditTransferGroup::new("Acme GmbH", &debtor, day)
+                .with_charge_bearer(ChargeBearer::Shar)
+                .add_entry(CreditTransferEntry::new("Payee", payee, 5_000, "E2E-1")),
+        )
+        .build()
+        .unwrap_err();
+    assert!(matches!(err.kind, ValidationError::ChargeBearerNotAllowed { .. }));
+    Ok(())
+}
 ```
 
 **Failures name the row.** In a collection run of ten thousand,
 "`InstdAmt` is out of range" is only actionable once it says which one:
 
 ```rust
-# use sepa::{DirectDebitEntry, DirectDebitGroup, IsoDate, Pain008Builder,
-#            ValidationError, validate_creditor_id, validate_iban};
-# let iban = validate_iban("DE89370400440532013000")?;
-# let ci = validate_creditor_id("DE98ZZZ09999999999")?;
-# let date = IsoDate::new(2026, 7, 20)?;
-let err = Pain008Builder::new("Stadtwerke GmbH", "DD-1", "2026-07-15T09:00:00".parse()?)
-    .add_group(
-        DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, date)
-            .add_entry(DirectDebitEntry::new("MND-1", date, "Erste", iban.clone(), 100, "E2E-1"))
-            .add_entry(DirectDebitEntry::new("MND-2", date, "Zweiter", iban.clone(), 0, "E2E-2")),
-    )
-    .build()
-    .unwrap_err();
+use sepa::{DirectDebitEntry, DirectDebitGroup, IsoDate, Pain008Builder,
+           ValidationError, validate_creditor_id, validate_iban};
 
-assert_eq!(err.location.transaction, Some(1));   // the second collection
-assert!(matches!(err.kind, ValidationError::AmountOutOfRange { .. }));
-assert!(err.to_string().starts_with("PmtInf[0]/Tx[1]: "));
-# Ok::<(), Box<dyn std::error::Error>>(())
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let iban = validate_iban("DE89370400440532013000")?;
+    let ci = validate_creditor_id("DE98ZZZ09999999999")?;
+    let date = IsoDate::new(2026, 7, 20)?;
+    let err = Pain008Builder::new("Stadtwerke GmbH", "DD-1", "2026-07-15T09:00:00".parse()?)
+        .add_group(
+            DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, date)
+                .add_entry(DirectDebitEntry::new("MND-1", date, "Erste", iban.clone(), 100, "E2E-1"))
+                .add_entry(DirectDebitEntry::new("MND-2", date, "Zweiter", iban.clone(), 0, "E2E-2")),
+        )
+        .build()
+        .unwrap_err();
+
+    assert_eq!(err.location.transaction, Some(1));   // the second collection
+    assert!(matches!(err.kind, ValidationError::AmountOutOfRange { .. }));
+    assert!(err.to_string().starts_with("PmtInf[0]/Tx[1]: "));
+    Ok(())
+}
 ```
 
 **Text is transliterated, not mangled.** The EPC217-08 table is transcribed from
@@ -277,7 +293,7 @@ assert_eq!(transliterate("Müller & Söhne", Transliteration::German), "Mueller 
 assert_eq!(transliterate("Ψυχή", Transliteration::Epc), "PSychi");
 ```
 
-Use `.charset(CharsetPolicy::Strict)` to reject instead of rewrite.
+Use `.with_charset(CharsetPolicy::Strict)` to reject instead of rewrite.
 
 ---
 
@@ -302,31 +318,34 @@ A reversal has to restate the collection it undoes. Rather than retyping a dozen
 fields, hand it the objects you already sent:
 
 ```rust
-# use sepa::{DirectDebitEntry, DirectDebitGroup, IsoDate, Pain007Builder,
-#            ReversalEntry, ReversalGroup, ReversalReason,
-#            validate_creditor_id, validate_iban};
-# let creditor = validate_iban("DE89370400440532013000")?;
-# let debtor = validate_iban("NL91ABNA0417164300")?;
-# let ci = validate_creditor_id("DE98ZZZ09999999999")?;
-let group = DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 20)?);
-let entry = DirectDebitEntry::new(
-    "MND-42", "2024-06-01".parse()?, "Max Mustermann", debtor, 7_500, "E2E-1",
-);
+use sepa::{DirectDebitEntry, DirectDebitGroup, IsoDate, Pain007Builder,
+           ReversalEntry, ReversalGroup, ReversalReason,
+           validate_creditor_id, validate_iban};
 
-let xml = Pain007Builder::new(
-    "Stadtwerke GmbH",
-    "RVSL-001",
-    "2026-07-17T09:00:00".parse()?,
-    "DD-2026-07-001", // the collection being reversed
-)
-.add_group(
-    ReversalGroup::new("DD-2026-07-001")
-        .add_entry(ReversalEntry::reverse(&group, &entry, ReversalReason::Ms02)),
-)
-.build()?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let creditor = validate_iban("DE89370400440532013000")?;
+    let debtor = validate_iban("NL91ABNA0417164300")?;
+    let ci = validate_creditor_id("DE98ZZZ09999999999")?;
+    let group = DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 20)?);
+    let entry = DirectDebitEntry::new(
+        "MND-42", "2024-06-01".parse()?, "Max Mustermann", debtor, 7_500, "E2E-1",
+    );
 
-assert!(xml.contains("<RvsdInstdAmt Ccy=\"EUR\">75.00</RvsdInstdAmt>"));
-# Ok::<(), Box<dyn std::error::Error>>(())
+    let xml = Pain007Builder::new(
+        "Stadtwerke GmbH",
+        "RVSL-001",
+        "2026-07-17T09:00:00".parse()?,
+        "DD-2026-07-001", // the collection being reversed
+    )
+    .add_group(
+        ReversalGroup::new("DD-2026-07-001")
+            .add_entry(ReversalEntry::reverse(&group, &entry, ReversalReason::Ms02)),
+    )
+    .build()?;
+
+    assert!(xml.contains("<RvsdInstdAmt Ccy=\"EUR\">75.00</RvsdInstdAmt>"));
+    Ok(())
+}
 ```
 
 The mandate, creditor identifier, scheme, sequence type, collection date and
@@ -342,34 +361,41 @@ than a file the bank cannot action:
 
 ```rust
 use sepa::{Camt055Builder, CancellationEntry, CancellationGroup, CancellationReason,
-           OriginalMessage, parse_camt029, validate_bic};
-# use sepa::{DirectDebitEntry, DirectDebitGroup, IsoDate, Pain008Builder,
-#            validate_creditor_id, validate_iban};
-# let iban = validate_iban("DE89370400440532013000")?;
-# let ci = validate_creditor_id("DE98ZZZ09999999999")?;
-# let submitted = Pain008Builder::new(
-#     "Stadtwerke GmbH",
-#     "DD-2026-07-001",
-#     "2026-07-15T09:00:00".parse()?,
-# )
-#     .add_group(DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, IsoDate::new(2026,7,20)?)
-#         .payment_info_id("PMT-2026-07-A")
-#         .add_entry(DirectDebitEntry::new("MND-1","2024-06-01".parse()?,"Max",iban.clone(),7_500,"E2E-1")));
-let xml = Camt055Builder::new(
-    "CXL-2026-07-001",
-    "2026-07-16T08:00:00".parse()?,       // Assgnmt/CreDtTm — yours to record
-    "Stadtwerke GmbH",                    // Assgnr — you
-    validate_bic("COBADEFFXXX")?,         // Assgne — your bank
-    OriginalMessage::from_direct_debit(&submitted),  // copies MsgId, CreDtTm, totals
-)
-.add_group(
-    CancellationGroup::new("PMT-2026-07-A")
-        .add_entry(CancellationEntry::new("E2E-1", CancellationReason::Dupl)),
-)
-.build()?;
+           OriginalMessage, validate_bic};
+use sepa::{DirectDebitEntry, DirectDebitGroup, IsoDate, Pain008Builder,
+           validate_creditor_id, validate_iban};
 
-assert!(xml.contains("<Cd>DUPL</Cd>"));
-# Ok::<(), Box<dyn std::error::Error>>(())
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let iban = validate_iban("DE89370400440532013000")?;
+    let ci = validate_creditor_id("DE98ZZZ09999999999")?;
+    let submitted = Pain008Builder::new(
+        "Stadtwerke GmbH",
+        "DD-2026-07-001",
+        "2026-07-15T09:00:00".parse()?,
+    )
+    .add_group(
+        DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, IsoDate::new(2026, 7, 20)?)
+            .with_payment_info_id("PMT-2026-07-A")
+            .add_entry(DirectDebitEntry::new(
+                "MND-1", "2024-06-01".parse()?, "Max Mustermann", iban.clone(), 7_500, "E2E-1",
+            )),
+    );
+    let xml = Camt055Builder::new(
+        "CXL-2026-07-001",
+        "2026-07-16T08:00:00".parse()?,       // Assgnmt/CreDtTm — yours to record
+        "Stadtwerke GmbH",                    // Assgnr — you
+        validate_bic("COBADEFFXXX")?,         // Assgne — your bank
+        OriginalMessage::from_direct_debit(&submitted),  // copies MsgId, CreDtTm, totals
+    )
+    .add_group(
+        CancellationGroup::new("PMT-2026-07-A")
+            .add_entry(CancellationEntry::new("E2E-1", CancellationReason::Dupl)),
+    )
+    .build()?;
+
+    assert!(xml.contains("<Cd>DUPL</Cd>"));
+    Ok(())
+}
 ```
 
 A reason is a constructor argument, not an option: ISO types `CxlRsnInf` as
@@ -378,18 +404,20 @@ optional and no bank can act on a reasonless recall.
 Then read the answer — and note that `PDCR` is **neither** outcome:
 
 ```rust,no_run
-use sepa::{parse_camt029, RejectionReason};
+use sepa::parse_camt029;
 
-# let xml = "";
-let answer = parse_camt029(xml)?;
-if !answer.is_final() {
-    println!("still pending — do not post it either way");
-} else if answer.is_accepted() {
-    println!("cancellation accepted");
-} else if answer.rejection_reasons().iter().any(|r| r.is_already_returned()) {
-    println!("bank reports an existing return; reconcile it before further action");
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = "";
+    let answer = parse_camt029(xml)?;
+    if !answer.is_final() {
+        println!("still pending — do not post it either way");
+    } else if answer.is_accepted() {
+        println!("cancellation accepted");
+    } else if answer.rejection_reasons().iter().any(|r| r.is_already_returned()) {
+        println!("bank reports an existing return; reconcile it before further action");
+    }
+    Ok(())
 }
-# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ---
@@ -404,19 +432,21 @@ these result codes do not determine liability or settlement.
 ```rust,no_run
 use sepa::{VerificationOutcome, parse_pain002};
 
-# let xml = "";
-for block in &parse_pain002(xml)?.payment_info_statuses {
-    for tx in &block.transactions {
-        match tx.status.as_ref().and_then(|s| s.verification()) {
-            // Additional information is reported text, not authentication.
-            Some(VerificationOutcome::CloseMatch) => println!("{:?}", tx.additional_info),
-            Some(VerificationOutcome::NoMatch) => println!("reported name mismatch"),
-            Some(VerificationOutcome::NotApplicable) => println!("verification not applicable"),
-            Some(VerificationOutcome::Match) | None => {}
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = "";
+    for block in &parse_pain002(xml)?.payment_info_statuses {
+        for tx in &block.transactions {
+            match tx.status.as_ref().and_then(|s| s.verification()) {
+                // Additional information is reported text, not authentication.
+                Some(VerificationOutcome::CloseMatch) => println!("{:?}", tx.additional_info),
+                Some(VerificationOutcome::NoMatch) => println!("reported name mismatch"),
+                Some(VerificationOutcome::NotApplicable) => println!("verification not applicable"),
+                Some(VerificationOutcome::Match) | None => {}
+            }
         }
     }
+    Ok(())
 }
-# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 A verification status is deliberately **not** an acceptance: `RCVC` says a name
@@ -436,29 +466,30 @@ rejected outright as defence in depth against entity expansion.
 ```rust,no_run
 use sepa::parse_camt053;
 
-# let xml = "";
-let stmt = &parse_camt053(xml)?.statements[0];
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = "";
+    let stmt = &parse_camt053(xml)?.statements[0];
 
-for entry in &stmt.entries {
-    // `Option`, and the None is the point: the statement may not determine a
-    // ledger figure, and nothing here guesses one. `amount_raw` and
-    // `indicator_raw` keep what the bank actually sent.
-    match entry.signed_ct() {
-        Some(ct) => println!("{ct:+} ct  {}", entry.remittance_text().unwrap_or_default()),
-        None => println!("unresolved: {:?} {:?}", entry.amount.amount_raw, entry.amount.direction_raw),
-    }
-
-    if entry.batch_booked {
-        // `Btch` names the PmtInfId of the group you sent — that is how a
-        // booking is matched to your own file without guessing from amounts.
-        if let Some(b) = &entry.batch {
-            println!("  batch from {:?}", b.payment_info_id);
+    for entry in &stmt.entries {
+        // None when the statement does not determine a figure; `amount_raw` and
+        // `direction_raw` keep what the bank sent.
+        match entry.signed_ct() {
+            Some(ct) => println!("{ct:+} ct  {}", entry.remittance_text().unwrap_or_default()),
+            None => println!("unresolved: {:?} {:?}", entry.amount.amount_raw, entry.amount.direction_raw),
         }
-        // Do the parts account for the whole? If not, escalate rather than post.
-        assert!(entry.details_reconcile());
+
+        if entry.batch_booked {
+            // `Btch` names the PmtInfId of the group you sent — that is how a
+            // booking is matched to your own file without guessing from amounts.
+            if let Some(b) = &entry.batch {
+                println!("  batch from {:?}", b.payment_info_id);
+            }
+            // Do the parts account for the whole? If not, escalate rather than post.
+            assert!(entry.details_reconcile());
+        }
     }
+    Ok(())
 }
-# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Decoded field observations are retained alongside interpretations: `booking_date()` returns an
@@ -518,7 +549,7 @@ provenance, independent observations and signing requirements.
 | camt.052/053 | parses `.001.02`, `.001.06`, `.001.08` |
 | camt.054 | parses `.001.08` |
 
-Select with `.schema(…)`; the enums implement `FromStr` over both the message
+Select with `.with_schema(…)`; the enums implement `FromStr` over both the message
 identifier and the namespace URN, so the target version can come from config.
 
 <details>
@@ -526,10 +557,8 @@ identifier and the namespace URN, so the target version can come from config.
 
 Use the version required by the applicable scheme profile and your bank.
 Newer ISO versions such as `pain.001.001.13`, `pain.008.001.12` and
-`pain.002.001.15` are not automatically accepted SEPA versions. `.001.09` / `.001.08` have
-been the mandated versions since 19 November 2023. The EPC's address migration
-is a different rule — structured addresses, not a newer message — and is
-routinely mistaken for this one.
+`pain.002.001.15` are not SEPA versions; the EPC rulebooks mandate `.001.09` /
+`.001.08`. Structured addresses are a separate rule, not a newer message.
 
 The versions SEPA mandates live in the [ISO 20022 Message
 Archive](https://www.iso20022.org/catalogue-messages/iso-20022-messages-archive),
@@ -555,11 +584,11 @@ not the current-version catalogue.
 | Not included | Why |
 |---|---|
 | Verification of Payee *requests* | Live PSP API integration is outside this crate. DK-profile VoP **results** in pain.002 are parsed. |
-| Extended Remittance Information (EPC092-19) | The ERI option raises `Strd` from one 140-character block to 999 × 280, but binds only PSPs that adhered to it separately — sending it to one that did not is a rejection. The base scheme is what every SEPA PSP accepts. |
+| Extended Remittance Information (EPC092-19) | Optional; only PSPs that adhered to ERI accept it. The base scheme works everywhere. |
 | IBAN → BIC derivation | Needs a licensed, constantly-changing directory. A stale table silently misroutes payments. |
 | Bank cut-offs and national holidays | Each bank sets its own. The crate applies only the legal TARGET closing days (`IsoDate::is_target_day`). |
 | Non-euro amounts *outside* OCT Inst | The four SEPA-branded schemes are euro-only; a non-euro amount under one is refused, not emitted. OCT Inst is the EPC's own exception and is supported. `camt` parsing always reports the entry currency. |
-| SEPA Request-To-Pay (SRTP) and SPAA | Both are API schemes. SRTP looks in scope because it uses `pain.013`/`pain.014`, but its inter-SP binding is JSON over REST — there is no XML document to build. |
+| SEPA Request-To-Pay (SRTP) and SPAA | API schemes (JSON over REST); no XML to build. |
 
 ---
 
@@ -571,10 +600,9 @@ not the current-version catalogue.
 | **Conformance** | Adversarial tests over what a schema gate cannot see: input wrongly **refused** (oracle: the XML Schema lexical spaces), values **invented**, rows **dropped** |
 | **XSD validation** | Generated fixtures for every schema version the crate emits |
 | **DK subset validation** | the default SCT/SDD output *also* against GBIC 5 — stricter than ISO, and what German banks apply |
-| **Fuzzing** | three `cargo-fuzz` targets in CI, asserting invariants rather than absence of panics: an accepted batch must emit only SEPA-legal text, and a parser must never report a figure the input did not carry. Seeded from the shared fixtures — random bytes are never a well-formed ISO 20022 document |
-| **Vendored data** | eighteen pinned XSDs re-hashed in CI; an unrecorded digest fails the build. Each is checked to *reject* as well as accept, so a permissive mirror cannot pass as a gate |
-| **Regulatory watch list** | Maintainer source-review dates and a separate freshness gate |
-| **Inline fixtures** | every ISO 20022 literal in `src/` is found by a source walk and validated against the schema its own namespace names, so a fixture cannot be a document no bank could send |
+| **Fuzzing** | three `cargo-fuzz` targets in CI, asserting invariants: SEPA-legal output, no invented figures |
+| **Vendored data** | eighteen pinned XSDs, re-hashed in CI and checked to reject as well as accept |
+| **Inline fixtures** | every ISO 20022 literal in `src/` is validated against its own namespace's XSD |
 | Exhaustive sweep | all 1,112,064 Unicode scalar values × both transliteration styles, asserting SEPA-legal output |
 | Registry conformance | the 78 real IBAN examples SWIFT publishes |
 
@@ -602,8 +630,8 @@ dependency-free and behaves identically whichever features are enabled.
 While `0.x`, minor releases may break the Rust API, stored forms, reader behavior
 or emitted output. [CHANGELOG.md](CHANGELOG.md) distinguishes those contracts.
 Patch releases preserve public signatures and valid output; security fixes may
-tighten input checks. Pin the version deliberately and review migration notes.
-Examples target **0.11**.
+tighten input checks. Pin the minor version; see [CHANGELOG.md](CHANGELOG.md) when upgrading.
+Examples target **0.12**.
 
 ## 📄 License
 

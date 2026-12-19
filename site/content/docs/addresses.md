@@ -1,11 +1,13 @@
 +++
-title = "Postal addresses"
+title = "Postal addresses (PstlAdr)"
 description = "Structured and hybrid ISO 20022 postal addresses (PstlAdr) for SEPA payments in Rust: what the EPC requires, and how the sepa crate checks town and country."
 weight = 10
 +++
 
-Address presence depends on scheme, participants and legal case. Schema
-optionality alone does not permit omission of required information.
+`PostalAddress` emits ISO 20022 `PstlAdr` in structured or hybrid form, with
+town and country required. Whether an address is needed depends on scheme,
+participants and legal case; schema optionality alone does not permit omitting
+one.
 
 ## EPC guidance
 
@@ -33,13 +35,13 @@ use sepa::address::AddressFormat;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Structured — dedicated elements, nothing free-text.
     let structured = PostalAddress::new("Berlin", "DE")?
-        .street("Unter den Linden")
-        .building_number("77")
-        .post_code("10117");
+        .with_street("Unter den Linden")
+        .with_building_number("77")
+        .with_post_code("10117");
     assert_eq!(structured.format(), AddressFormat::Structured);
 
     // Hybrid — town and country, plus what does not fit.
-    let hybrid = PostalAddress::new("Amsterdam", "NL")?.line("Herengracht 1");
+    let hybrid = PostalAddress::new("Amsterdam", "NL")?.add_line("Herengracht 1");
     assert_eq!(hybrid.format(), AddressFormat::Hybrid);
 
     // The country has to be a country. The schema's own pattern would take this.
@@ -63,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let debtor = validate_iban("DE89370400440532013000")?;
     let creditor = validate_iban("NL91ABNA0417164300")?;
     let group = CreditTransferGroup::new("Acme GmbH", &debtor, IsoDate::new(2026, 7, 20)?)
-        .debtor_address(PostalAddress::new("Berlin", "DE")?.street("Unter den Linden"))
+        .with_debtor_address(PostalAddress::new("Berlin", "DE")?.with_street("Unter den Linden"))
         .add_entry(
             CreditTransferEntry::new("Supplier BV", creditor, 12_000, "E2E-1")
                 .with_creditor_address(PostalAddress::new("Amsterdam", "NL")?),
@@ -74,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Direct debits mirror this: `DirectDebitGroup::creditor_address` and
+Direct debits mirror this: `DirectDebitGroup::with_creditor_address` and
 `DirectDebitEntry::with_debtor_address`.
 
 ## Which elements

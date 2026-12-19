@@ -1,5 +1,5 @@
 +++
-title = "Credit transfers"
+title = "SEPA credit transfers (pain.001)"
 description = "Build credit transfer files (pain.001) in Rust: SCT, SCT Instant, OCT Inst one-leg-out, scheduled instant, structured references and purpose codes."
 weight = 3
 +++
@@ -64,7 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let xml = Pain001Builder::new("Acme GmbH", "CT-INST-001", "2026-07-15T09:00:00".parse()?)
         .add_group(
             CreditTransferGroup::new("Acme GmbH", &debtor, IsoDate::new(2026, 7, 20)?)
-                .kind(CreditTransferKind::Instant)
+                .with_kind(CreditTransferKind::Instant)
                 .add_entry(CreditTransferEntry::new("Payee", creditor, 5_000, "E2E-1")),
         )
         .build()?;
@@ -74,15 +74,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The EPC removed the 100 000 EUR scheme cap on instant transfers on
-5 October 2025, so the crate applies the ordinary SEPA ceiling of
-999 999 999.99 EUR to every instrument. Any lower limit is your PSP's policy.
+SCT Inst has no separate scheme cap (2025 SCT Inst Rulebook), so the crate
+applies the SEPA ceiling of 999 999 999.99 EUR to every instrument. Any lower limit is your PSP's policy.
 
 ## One-leg-out instant transfers (OCT Inst)
 
 OCT Inst is the euro leg of an instant payment whose other leg leaves SEPA
-(rulebook EPC158-22, customer-to-PSP guidelines EPC250-22, in force since
-5 October 2025). It is the one scheme here that is **not euro-only**.
+(rulebook EPC158-22, customer-to-PSP guidelines EPC250-22). It is the one scheme here that is **not euro-only**.
 
 ```rust
 use sepa::pain001::CreditTransferKind;
@@ -95,7 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let xml = Pain001Builder::new("Acme GmbH", "OCT-2026-001", "2026-07-15T09:00:00".parse()?)
         .add_group(
             CreditTransferGroup::new("Acme GmbH", &debtor, IsoDate::new(2026, 7, 20)?)
-                .kind(CreditTransferKind::OneLegOutInstant)
+                .with_kind(CreditTransferKind::OneLegOutInstant)
                 .add_entry(
                     CreditTransferEntry::new("Payee", payee, 5_000, "OCT-1")
                         // AT-T003/AT-T004 — the payer ordered in USD.
@@ -116,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The crate enforces its rules:
+`build()` enforces:
 
 - **There is no `OCTI` code.** The scheme is implied by `SvcLvl/Cd=EOLO` plus
   `LclInstrm/Cd=INST` — a rule no XSD can express.
@@ -150,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let xml = Pain001Builder::new("Acme GmbH", "CT-TIMED", "2026-07-15T09:00:00".parse()?)
         .add_group(
             CreditTransferGroup::new("Acme GmbH", &debtor, due)
-                .kind(CreditTransferKind::Instant)   // required for a timed execution
+                .with_kind(CreditTransferKind::Instant)   // required for a timed execution
                 .add_entry(CreditTransferEntry::new("Payee", creditor, 5_000, "E2E-1")),
         )
         .build()?;
@@ -165,30 +163,30 @@ allowed for SCTinst"*, and *"Only UTC time format or local time with UTC offset
 format can be used"*. `build()` enforces both:
 
 ```rust
-# use sepa::pain001::CreditTransferKind;
-# use sepa::{CreditTransferEntry, CreditTransferGroup, IsoDateTime, Pain001Builder, ValidationError, validate_iban};
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let debtor = validate_iban("DE89370400440532013000")?;
-# let creditor = validate_iban("NL91ABNA0417164300")?;
-let err = Pain001Builder::new("Acme GmbH", "CT-TIMED", "2026-07-15T09:00:00".parse()?)
-    .add_group(
-        // No local instrument: an ordinary SCT settles some time during the
-        // banking day, so a time of day on one instructs nothing.
-        CreditTransferGroup::new("Acme GmbH", &debtor, "2026-07-20T11:00:00Z".parse::<IsoDateTime>()?)
-            .add_entry(CreditTransferEntry::new("Payee", creditor, 5_000, "E2E-1")),
-    )
-    .build()
-    .unwrap_err();
+use sepa::{CreditTransferEntry, CreditTransferGroup, IsoDateTime, Pain001Builder, ValidationError, validate_iban};
 
-assert_eq!(
-    err.kind,
-    ValidationError::Requires {
-        feature: "ReqdExctnDt/DtTm (timed execution)",
-        requires: "an instant scheme — CreditTransferKind::Instant or ::OneLegOutInstant",
-    },
-);
-# Ok(())
-# }
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let debtor = validate_iban("DE89370400440532013000")?;
+    let creditor = validate_iban("NL91ABNA0417164300")?;
+    let err = Pain001Builder::new("Acme GmbH", "CT-TIMED", "2026-07-15T09:00:00".parse()?)
+        .add_group(
+            // No local instrument: an ordinary SCT settles some time during the
+            // banking day, so a time of day on one instructs nothing.
+            CreditTransferGroup::new("Acme GmbH", &debtor, "2026-07-20T11:00:00Z".parse::<IsoDateTime>()?)
+                .add_entry(CreditTransferEntry::new("Payee", creditor, 5_000, "E2E-1")),
+        )
+        .build()
+        .unwrap_err();
+
+    assert_eq!(
+        err.kind,
+        ValidationError::Requires {
+            feature: "ReqdExctnDt/DtTm (timed execution)",
+            requires: "an instant scheme — CreditTransferKind::Instant or ::OneLegOutInstant",
+        },
+    );
+    Ok(())
+}
 ```
 
 The older schema versions type `ReqdExctnDt` as a bare date, so a timed

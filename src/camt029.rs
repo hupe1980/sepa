@@ -2,10 +2,8 @@
 //!
 //! A [`camt.055`](crate::camt055) request asks the bank to stop a payment. This
 //! is what comes back, and until it does **nothing has been cancelled** — the
-//! request was a request. The distinction is the whole reason this parser
-//! exists separately from the pain.002 one: a pain.002 tells you whether a file
-//! was *accepted*, and a camt.029 tells you whether a recall *worked*, which
-//! are different questions about different money.
+//! request was a request. A pain.002 says whether a file was *accepted*; a
+//! camt.029 says whether a recall *worked*.
 //!
 //! ## Reading one
 //!

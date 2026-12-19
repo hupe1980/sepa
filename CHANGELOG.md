@@ -15,6 +15,61 @@ Review the migration notes before upgrading.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
+Emitted XML, default wire versions and Rust 1.88 are unchanged. Every builder
+reads back what it will emit, so a test can assert on groups, sequence types,
+dates, mandates and amounts instead of searching XML text. A pain.008 reader
+and runtime XSD validation stay out of scope.
+
+> **Migration.** Setters on builders, groups, originals and addresses take the
+> `with_` prefix, as entry setters already did; the bare name now reads the
+> value. Verbs (`add_entry`, `add_group`, `cancel_whole_group`,
+> `cancel_whole_message`) are unchanged.
+>
+> | Before | After |
+> |---|---|
+> | `Pain001Builder`/`Pain008Builder`: `.schema(s)`, `.charset(p)` | `.with_schema(s)`, `.with_charset(p)` |
+> | `.schema_version()` | `.schema()` |
+> | `CreditTransferGroup`: `.payment_info_id`, `.debtor_bic`, `.debtor_address`, `.kind`, `.charge_bearer`, `.batch_booking`, `.category_purpose`, `.ultimate_debtor` | `.with_…` |
+> | `CreditTransferGroup::scheme()` / `requested_execution_date()` | `kind()` / `execution_date()` |
+> | `DirectDebitGroup`: `.payment_info_id`, `.sequence_type`, `.scheme`, `.creditor_bic`, `.creditor_address`, `.batch_booking`, `.category_purpose`, `.ultimate_creditor` | `.with_…` |
+> | `DirectDebitGroup::requested_collection_date()` | `collection_date()` |
+> | `OriginalCollection`: `.collection_date`, `.creditor_id`, `.payment_type`, `.debtor`, `.debtor_agent`, `.creditor`, `.creditor_agent` | `.with_…` |
+> | `ReversalEntry::reversed_amount`, `ReversalGroup`: `.reversal_payment_info_id`, `.batch_booking` | `.with_…` |
+> | `Pain007Builder`: `.original_schema`, `.creditor_agent`, `.charset` | `.with_…` |
+> | `OriginalMessage`: `.created_at`, `.totals` | `.with_created_at`, `.with_totals` |
+> | `CancellationEntry`: `.cancellation_id`, `.original_instruction_id`, `.original_amount`, `.additional_info` | `.with_…` |
+> | `CancellationGroup`: `.payment_cancellation_id`, `.additional_info`; `Camt055Builder`: `.case_id`, `.charset`, `.additional_info` | `.with_…` |
+> | `PostalAddress`: `.street`, `.building_number`, `.post_code`, `.country_subdivision`, `.department`, `.sub_department` | `.with_…` |
+> | `PostalAddress::line(…)` / `street_name()` | `add_line(…)` / `street()` |
+
+### Added
+
+- **Read-back** on every builder (`groups()`, `initiating_party()`,
+  `charset()`, message-specific originals), every group (`entries()` and each
+  stored value), `OriginalCollection` and `PostalAddress`. Getters borrow and
+  return exactly what was set; an unset option reads as `None`.
+- `Pain001Builder::effective_payment_info_id(i)`,
+  `Pain008Builder::effective_payment_info_id(i)` and
+  `Pain007Builder::effective_reversal_payment_info_id(i)`: the id a group will
+  carry, set or derived, as status reports quote it back.
+- Guide section: [Checking a run before it is sent](https://hupe1980.github.io/sepa/docs/direct-debits/#checking-a-run-before-it-is-sent).
+
+### Documentation
+
+- README and guide examples are complete programs, with no hidden lines, so
+  GitHub, crates.io and the site show code that compiles as copied. Doctests
+  deny warnings.
+- README `Status` section: what CI proves and what it does not.
+- Site: FAQ with `FAQPage` structured data; guide titles name their message.
+- Fixed: the status-report guide described `MD06` as a revocation (it is a
+  refund request); a README comment named `indicator_raw` for `direction_raw`.
+
+### Dependencies
+
+- `serde_json` (dev) floor raised to 1.0.157 (RUSTSEC-2026-0649, -0650, -0659).
+
 ## [0.11.0] - 2026-12-19
 
 Default wire versions, emitted output and Rust 1.88 are unchanged. Readers keep

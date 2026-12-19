@@ -4,12 +4,17 @@ description = "How the sepa crate reads pain.002 and camt files safely in Rust: 
 weight = 13
 +++
 
+Every reader (`parse_pain002`, `parse_camt029`, `parse_camt052/053/054`)
+follows the same contract: strict message identity, bounded input, and amounts
+never guessed.
+
 ## Strict identity
 
-Every reader requires one ISO `Document` with exactly one matching body. Scoped
-bindings resolve prefix spellings. Foreign namespaces cannot supply standard
-fields or unqualified `Ccy`. Missing/unknown namespaces, extra roots and unfinished
-trailing input are refused. There is no permissive compatibility mode.
+Every reader requires one ISO `Document` with exactly one matching body in a
+supported namespace; any prefix that resolves to it is accepted. Foreign
+namespaces cannot supply standard fields or an unqualified `Ccy`. Unknown
+namespaces, extra roots and trailing input are refused. There is no permissive
+mode.
 
 | Reader | Accepted suffixes |
 |---|---|
@@ -39,9 +44,8 @@ means unlimited. Exhaustion yields no partial report.
 | Decoded individual attribute value | 8 KiB |
 | Aggregate decoded attribute values | 8 MiB |
 
-Sizes are UTF-8 bytes. Checks precede retained-tree growth, but tokenizer/decoding
-allocations and caller-owned input still exist. Limits are not absolute process-RSS
-or CPU guarantees. The reader remains buffered.
+Sizes are UTF-8 bytes. Limits bound the parsed tree, not total process memory
+or CPU.
 
 ## Financial observations
 
@@ -88,7 +92,6 @@ Aggregate comparisons require usable comparable facts. Raw observations remain
 available when calculation fails. An empty diagnostic list is not XSD validation,
 authentication or posting permission.
 
-Serde cannot restore trusted derived detail signing. Re-read the authoritative
-document for a trusted detail result; do not inject cached money.
-The cache retains its parsed denomination; changing parent currency does not
-reinterpret that cached figure. Reconciliation refuses the changed context.
+A serde-restored report does not restore trusted detail signing; re-parse the
+original document when you need it. Changing a parent's currency does not
+reinterpret a cached figure, and reconciliation refuses the changed context.

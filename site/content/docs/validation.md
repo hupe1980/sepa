@@ -222,18 +222,18 @@ currency and direction:
 ```rust,no_run
 use sepa::parse_camt053;
 
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let xml = String::new();
-for entry in &parse_camt053(&xml)?.statements[0].entries {
-    match entry.signed_ct() {
-        Some(ct) => println!("{ct:+} ct"),
-        // The statement did not determine this one. Escalate it — the raw
-        // fields hold exactly what the bank sent.
-        None => println!("unresolved: {:?} {:?}", entry.amount.amount_raw, entry.amount.direction_raw),
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let xml = String::new();
+    for entry in &parse_camt053(&xml)?.statements[0].entries {
+        match entry.signed_ct() {
+            Some(ct) => println!("{ct:+} ct"),
+            // The statement did not determine this one. Escalate it — the raw
+            // fields hold exactly what the bank sent.
+            None => println!("unresolved: {:?} {:?}", entry.amount.amount_raw, entry.amount.direction_raw),
+        }
     }
+    Ok(())
 }
-# Ok(())
-# }
 ```
 
 An unreadable entry is **never dropped**, and `net_movement_ct()` returns

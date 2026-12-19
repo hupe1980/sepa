@@ -65,7 +65,7 @@
 //!
 //! // The run that went out this morning.
 //! let group = DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, collect)
-//!     .payment_info_id("PMT-2026-07-A")
+//!     .with_payment_info_id("PMT-2026-07-A")
 //!     .add_entry(DirectDebitEntry::new(
 //!         "MND-1", "2024-06-01".parse()?, "Max Mustermann", iban.clone(), 7_500, "E2E-1",
 //!     ));
@@ -377,7 +377,7 @@ impl OriginalMessage {
     pub fn from_credit_transfer(builder: &crate::Pain001Builder) -> Self {
         Self {
             message_id: builder.message_id().to_owned(),
-            message_name_id: builder.schema_version().message_id().to_owned(),
+            message_name_id: builder.schema().message_id().to_owned(),
             created_at: Some(builder.created_at()),
             number_of_transactions: Some(builder.entry_count() as u64),
             control_sum_ct: Some(builder.total_ct()),
@@ -389,7 +389,7 @@ impl OriginalMessage {
     pub fn from_direct_debit(builder: &crate::Pain008Builder) -> Self {
         Self {
             message_id: builder.message_id().to_owned(),
-            message_name_id: builder.schema_version().message_id().to_owned(),
+            message_name_id: builder.schema().message_id().to_owned(),
             created_at: Some(builder.created_at()),
             number_of_transactions: Some(builder.entry_count() as u64),
             control_sum_ct: Some(builder.total_ct()),
@@ -398,14 +398,14 @@ impl OriginalMessage {
 
     /// Pin `OrgnlCreDtTm` — the creation timestamp the submitted file carried.
     #[must_use]
-    pub fn created_at(mut self, timestamp: IsoDateTime) -> Self {
+    pub fn with_created_at(mut self, timestamp: IsoDateTime) -> Self {
         self.created_at = Some(timestamp);
         self
     }
 
     /// Record the original `NbOfTxs` and `CtrlSum`.
     #[must_use]
-    pub fn totals(mut self, transactions: u64, control_sum_ct: i64) -> Self {
+    pub fn with_totals(mut self, transactions: u64, control_sum_ct: i64) -> Self {
         self.number_of_transactions = Some(transactions);
         self.control_sum_ct = Some(control_sum_ct);
         self
@@ -510,7 +510,7 @@ impl CancellationEntry {
     ) -> Self {
         Self {
             original_amount_ct: Some(entry.amount_ct),
-            original_execution_date: Some(group.requested_execution_date()),
+            original_execution_date: Some(group.execution_date()),
             ..Self::new(entry.end_to_end_id.clone(), reason)
         }
     }
@@ -524,35 +524,35 @@ impl CancellationEntry {
     ) -> Self {
         Self {
             original_amount_ct: Some(entry.amount_ct),
-            original_collection_date: Some(group.requested_collection_date()),
+            original_collection_date: Some(group.collection_date()),
             ..Self::new(entry.end_to_end_id.clone(), reason)
         }
     }
 
     /// Set `CxlId` — the sender's identifier for this cancellation.
     #[must_use]
-    pub fn cancellation_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_cancellation_id(mut self, id: impl Into<String>) -> Self {
         self.cancellation_id = Some(id.into());
         self
     }
 
     /// Set `OrgnlInstrId`.
     #[must_use]
-    pub fn original_instruction_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_original_instruction_id(mut self, id: impl Into<String>) -> Self {
         self.original_instruction_id = Some(id.into());
         self
     }
 
     /// Set `OrgnlInstdAmt`, in ct.
     #[must_use]
-    pub fn original_amount(mut self, amount_ct: i64) -> Self {
+    pub fn with_original_amount(mut self, amount_ct: i64) -> Self {
         self.original_amount_ct = Some(amount_ct);
         self
     }
 
     /// Set `CxlRsnInf/AddtlInf` — up to 105 characters of free text.
     #[must_use]
-    pub fn additional_info(mut self, text: impl Into<String>) -> Self {
+    pub fn with_additional_info(mut self, text: impl Into<String>) -> Self {
         self.additional_info = Some(text.into());
         self
     }
@@ -669,7 +669,7 @@ impl CancellationGroup {
     /// Recall inside the `PmtInf` that carried `original_payment_info_id`.
     ///
     /// This is the `PmtInfId` of the group as it was *submitted*, which is why
-    /// [`Pain008Builder::payment_info_id`](crate::Pain008Builder) derives a
+    /// [`Pain008Builder::effective_payment_info_id`](crate::Pain008Builder::effective_payment_info_id) derives a
     /// stable one rather than a random one: a group you cannot name is a group
     /// you cannot recall.
     pub fn new(original_payment_info_id: impl Into<String>) -> Self {
@@ -693,7 +693,7 @@ impl CancellationGroup {
 
     /// Set `PmtCxlId` — the sender's identifier for this group's cancellation.
     #[must_use]
-    pub fn payment_cancellation_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_payment_cancellation_id(mut self, id: impl Into<String>) -> Self {
         self.payment_cancellation_id = Some(id.into());
         self
     }
@@ -706,7 +706,7 @@ impl CancellationGroup {
     /// per-transaction free text goes on
     /// [`CancellationEntry::additional_info`].
     #[must_use]
-    pub fn additional_info(mut self, text: impl Into<String>) -> Self {
+    pub fn with_additional_info(mut self, text: impl Into<String>) -> Self {
         self.additional_info = Some(text.into());
         self
     }
@@ -748,6 +748,34 @@ impl CancellationGroup {
         self.entries
             .iter()
             .try_fold(0i64, |acc, e| acc.checked_add(e.original_amount_ct?))
+    }
+}
+
+/// Read back what was set.
+impl CancellationGroup {
+    /// The `PmtCxlId` set with
+    /// [`with_payment_cancellation_id`](Self::with_payment_cancellation_id), if any.
+    #[must_use]
+    pub fn payment_cancellation_id(&self) -> Option<&str> {
+        self.payment_cancellation_id.as_deref()
+    }
+
+    /// The reason the whole group is cancelled for, if it is.
+    #[must_use]
+    pub const fn whole_group(&self) -> Option<&CancellationReason> {
+        self.whole_group.as_ref()
+    }
+
+    /// The group-level `AddtlInf`, if set.
+    #[must_use]
+    pub fn additional_info(&self) -> Option<&str> {
+        self.additional_info.as_deref()
+    }
+
+    /// The transactions to cancel, in emission order.
+    #[must_use]
+    pub fn entries(&self) -> &[CancellationEntry] {
+        &self.entries
     }
 }
 
@@ -823,14 +851,14 @@ impl Camt055Builder {
     /// Optional. A case identifier is what lets a follow-up message refer to
     /// this investigation rather than opening a second one.
     #[must_use]
-    pub fn case_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_case_id(mut self, id: impl Into<String>) -> Self {
         self.case_id = Some(id.into());
         self
     }
 
     /// Set how text outside the SEPA character set is handled.
     #[must_use]
-    pub fn charset(mut self, policy: CharsetPolicy) -> Self {
+    pub fn with_charset(mut self, policy: CharsetPolicy) -> Self {
         self.charset = policy;
         self
     }
@@ -852,7 +880,7 @@ impl Camt055Builder {
     /// it without one is a `ValidationError::Requires` rather than text that
     /// quietly vanishes.
     #[must_use]
-    pub fn additional_info(mut self, text: impl Into<String>) -> Self {
+    pub fn with_additional_info(mut self, text: impl Into<String>) -> Self {
         self.whole_message_info = Some(text.into());
         self
     }
@@ -1137,6 +1165,57 @@ impl Camt055Builder {
     }
 }
 
+/// Read back what was set.
+impl Camt055Builder {
+    /// The assigner (`Assgnr`).
+    #[must_use]
+    pub const fn assigner(&self) -> &CaseParty {
+        &self.assigner
+    }
+
+    /// The assignee (`Assgne`).
+    #[must_use]
+    pub const fn assignee(&self) -> &CaseParty {
+        &self.assignee
+    }
+
+    /// The case id (`Case/Id`), if set.
+    #[must_use]
+    pub fn case_id(&self) -> Option<&str> {
+        self.case_id.as_deref()
+    }
+
+    /// The message being recalled.
+    #[must_use]
+    pub const fn original(&self) -> &OriginalMessage {
+        &self.original
+    }
+
+    /// The reason the whole message is cancelled for, if it is.
+    #[must_use]
+    pub const fn whole_message(&self) -> Option<&CancellationReason> {
+        self.whole_message.as_ref()
+    }
+
+    /// The message-level `AddtlInf`, if set.
+    #[must_use]
+    pub fn additional_info(&self) -> Option<&str> {
+        self.whole_message_info.as_deref()
+    }
+
+    /// The character-set policy applied when building.
+    #[must_use]
+    pub const fn charset(&self) -> CharsetPolicy {
+        self.charset
+    }
+
+    /// The groups, in emission order.
+    #[must_use]
+    pub fn groups(&self) -> &[CancellationGroup] {
+        &self.groups
+    }
+}
+
 // ── tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -1169,7 +1248,7 @@ mod tests {
                 &validate_creditor_id("DE98ZZZ09999999999").unwrap(),
                 d("2026-07-20"),
             )
-            .payment_info_id("PMT-A")
+            .with_payment_info_id("PMT-A")
             .add_entry(DirectDebitEntry::new(
                 "MND-1",
                 d("2024-06-01"),
@@ -1363,7 +1442,7 @@ mod tests {
         // set without one had nowhere to be written, and silently vanished —
         // which a caller would only discover from a diff of its own output.
         let err = recall()
-            .additional_info("Fehlerhafter Lauf")
+            .with_additional_info("Fehlerhafter Lauf")
             .add_group(
                 CancellationGroup::new("PMT-A")
                     .add_entry(CancellationEntry::new("E2E-1", CancellationReason::Dupl)),
@@ -1381,7 +1460,7 @@ mod tests {
         let err = recall()
             .add_group(
                 CancellationGroup::new("PMT-A")
-                    .additional_info("Lauf zurueckgezogen")
+                    .with_additional_info("Lauf zurueckgezogen")
                     .add_entry(CancellationEntry::new("E2E-1", CancellationReason::Dupl)),
             )
             .build()
@@ -1400,7 +1479,7 @@ mod tests {
             .add_group(
                 CancellationGroup::new("PMT-A").add_entry(
                     CancellationEntry::new("E2E-1", CancellationReason::Dupl)
-                        .additional_info("Doppelte Einreichung"),
+                        .with_additional_info("Doppelte Einreichung"),
                 ),
             )
             .build()
@@ -1469,7 +1548,7 @@ mod tests {
             .add_group(
                 CancellationGroup::new("PMT-A").add_entry(
                     CancellationEntry::new("E2E-1", CancellationReason::Cust)
-                        .additional_info("Rückruf für Müller"),
+                        .with_additional_info("Rückruf für Müller"),
                 ),
             )
             .build()
@@ -1480,7 +1559,7 @@ mod tests {
             .add_group(
                 CancellationGroup::new("PMT-A").add_entry(
                     CancellationEntry::new("E2E-1", CancellationReason::Cust)
-                        .additional_info("A".repeat(106)),
+                        .with_additional_info("A".repeat(106)),
                 ),
             )
             .build()
@@ -1559,5 +1638,58 @@ mod tests {
                 .validate("Rsn")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn read_back_every_setting() {
+        let entry = CancellationEntry::new("E2E-1", CancellationReason::Dupl)
+            .with_cancellation_id("CXL-TX-1")
+            .with_original_instruction_id("INSTR-1")
+            .with_original_amount(7_500)
+            .with_additional_info("sent twice");
+        assert_eq!(entry.cancellation_id.as_deref(), Some("CXL-TX-1"));
+        assert_eq!(entry.original_instruction_id.as_deref(), Some("INSTR-1"));
+        assert_eq!(entry.original_amount_ct, Some(7_500));
+        assert_eq!(entry.additional_info.as_deref(), Some("sent twice"));
+
+        let group = CancellationGroup::new("PMT-A")
+            .with_payment_cancellation_id("PCXL-A")
+            .with_additional_info("group note")
+            .add_entry(entry);
+        assert_eq!(group.original_payment_info_id(), "PMT-A");
+        assert_eq!(group.payment_cancellation_id(), Some("PCXL-A"));
+        assert_eq!(group.whole_group(), None);
+        assert_eq!(group.additional_info(), Some("group note"));
+        assert_eq!(group.entries().len(), 1);
+        let whole = CancellationGroup::new("PMT-B").cancel_whole_group(CancellationReason::Agnt);
+        assert_eq!(whole.whole_group(), Some(&CancellationReason::Agnt));
+
+        let original = OriginalMessage::new("DD-1", "pain.008.001.08")
+            .with_created_at("2026-07-15T09:00:00".parse().unwrap())
+            .with_totals(1, 7_500);
+        assert_eq!(
+            (original.number_of_transactions, original.control_sum_ct),
+            (Some(1), Some(7_500))
+        );
+
+        let msg = Camt055Builder::new(
+            "CXL-1",
+            "2026-07-15T11:30:00".parse().unwrap(),
+            "Stadtwerke GmbH",
+            bank(),
+            original.clone(),
+        )
+        .with_case_id("CASE-1")
+        .with_charset(CharsetPolicy::Strict)
+        .with_additional_info("message note")
+        .add_group(group);
+        assert_eq!(msg.assigner(), &CaseParty::from("Stadtwerke GmbH"));
+        assert_eq!(msg.assignee(), &CaseParty::Agent(bank()));
+        assert_eq!(msg.case_id(), Some("CASE-1"));
+        assert_eq!(msg.original(), &original);
+        assert_eq!(msg.whole_message(), None);
+        assert_eq!(msg.additional_info(), Some("message note"));
+        assert_eq!(msg.charset(), CharsetPolicy::Strict);
+        assert_eq!(msg.groups().len(), 1);
     }
 }

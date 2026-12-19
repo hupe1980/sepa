@@ -78,13 +78,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The rules are deliberately few:
+Matching rules:
 
 - Only keys **both** sides carry are compared, strongest first (UETR,
   end-to-end, instruction, transaction, account servicer, clearing system).
-- Any compared key that differs is a `Conflict`. A conflict outranks every
-  agreement: two references that contradict each other cannot both be right,
-  and choosing one by priority hides exactly the case a human should look at.
+- Any compared key that differs is a `Conflict`, and a conflict outranks every
+  agreement.
 - The mandate, payment-information and message ids are shared by many
   transactions. They can contradict a match but never establish one.
 - `EndToEndId` = `NOTPROVIDED`, the EPC placeholder for "no reference given",

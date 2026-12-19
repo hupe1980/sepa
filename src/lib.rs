@@ -16,6 +16,8 @@
 //! - **camt.053 parser** ([`camt053`]) — Bank-to-Customer Statement (end-of-day)
 //! - **camt.054 parser** ([`camt054`]) — Bank-to-Customer Notification, returns
 //! - **Reconciliation keys** ([`reconcile`]) — one reference vocabulary and matcher for every reader
+//! - **Reason codes** ([`reason`]) — every SEPA reject and return code with its ISO name
+//! - **RF references** ([`reference`](mod@reference)) — ISO 11649 validation and generation
 //! - **EPC field validation** ([`validate`]) — the rules the XSD does not enforce
 //! - **SEPA character set** ([`charset`]) — validation and transliteration
 //! - **Typed dates** ([`date`]) — [`IsoDate`] / [`IsoDateTime`] for every date field
@@ -32,10 +34,9 @@
 //!
 //! ## Schema versions
 //!
-//! The builders default to the versions the EPC 2023 rulebooks mandated from
-//! 19 November 2023 — `pain.001.001.09` and `pain.008.001.08`. Which version a
-//! bank actually requires varies by bank and by regulatory cutover, so it is a
-//! per-message choice:
+//! The builders default to `pain.001.001.09` and `pain.008.001.08`, the
+//! versions the EPC rulebooks mandate. The version a bank requires varies, so it
+//! is a per-message choice:
 //!
 //! | Message | Variants |
 //! |---|---|
@@ -44,13 +45,14 @@
 //! | pain.007 | `pain.007.001.09` — the only version SEPA defines |
 //! | camt.055 / camt.029 | `camt.055.001.05` / `camt.029.001.06` — the pair the DFÜ-Abkommen names |
 //!
-//! Select one with [`Pain001Builder::schema`] / [`Pain008Builder::schema`].
+//! Select one with [`Pain001Builder::with_schema`] / [`Pain008Builder::with_schema`].
 //! Both enums implement `FromStr` over the message identifier and the namespace
 //! URN, so the target version can come from configuration:
 //!
 //! ```
 //! use sepa::pain008::DirectDebitSchema;
 //! let schema: DirectDebitSchema = "pain.008.001.02".parse()?;
+//! assert_eq!(schema, DirectDebitSchema::IsoV2);
 //! # Ok::<(), sepa::UnknownSchema>(())
 //! ```
 //!
@@ -85,6 +87,9 @@
 //! | ISO 20022 camt.055 | [`camt055`] | Payment Cancellation Request (recall) |
 //! | ISO 20022 camt.029 | [`camt029`] | Resolution of Investigation |
 //! | EPC217-08 | [`charset`] | SEPA character set + conversion table |
+//! | EPC158-22 / EPC250-22 | [`pain001`] | OCT Inst |
+//! | ISO 11649 | [`reference`](mod@reference) | RF Creditor Reference |
+//! | EPC173-14, EPC135-18, EPC059-18, EPC237-22 | [`reason`] | Reject and return reason codes |
 //! | EPC SEPA Rulebooks 2023/2025 | all | Governs all SEPA transactions |
 //!
 //! ## Quick start
@@ -123,14 +128,14 @@
 //! )
 //!     .add_group(
 //!         DirectDebitGroup::new("Creditor GmbH", &iban, &ci, IsoDate::new(2026, 7, 20)?)
-//!             .sequence_type(SequenceType::Frst)
+//!             .with_sequence_type(SequenceType::Frst)
 //!             .add_entry(DirectDebitEntry::new(
 //!                 "MND-1", "2026-06-01".parse()?, "Neu Kunde", iban.clone(), 5_000, "R-001",
 //!             )),
 //!     )
 //!     .add_group(
 //!         DirectDebitGroup::new("Creditor GmbH", &iban, &ci, IsoDate::new(2026, 7, 18)?)
-//!             .sequence_type(SequenceType::Rcur)
+//!             .with_sequence_type(SequenceType::Rcur)
 //!             .add_entry(DirectDebitEntry::new(
 //!                 "MND-2", "2024-06-01".parse()?, "Alt Kunde", iban.clone(), 7_500, "R-002",
 //!             )),
@@ -146,9 +151,8 @@
 //! A message carries one or more [`CreditTransferGroup`] / [`DirectDebitGroup`]
 //! blocks, each becoming a `PmtInf`. Sequence type, execution date, debtor
 //! account, batch booking and category purpose all live at that level, so
-//! several groups are what let a single file mix `FRST` with `RCUR`, or carry
-//! two execution dates — rather than forcing a separate submission per
-//! combination.
+//! several groups let a single file mix `FRST` with `RCUR`, or carry two
+//! execution dates.
 //!
 //! ## Validation
 //!
@@ -209,8 +213,7 @@
 //!
 //! ## Undoing a payment
 //!
-//! Three messages undo one, and they are not interchangeable — picking the
-//! wrong one wastes the window in which anything can still be done:
+//! Three messages undo a payment, and they are not interchangeable:
 //!
 //! | You want to | Message | Note |
 //! |---|---|---|
@@ -220,7 +223,7 @@
 //!
 //! ```
 //! use sepa::{Camt055Builder, CancellationEntry, CancellationGroup, CancellationReason,
-//!            OriginalMessage, Pain008Builder, parse_camt029, validate_bic};
+//!            OriginalMessage, Pain008Builder, validate_bic};
 //!
 //! # let submitted = Pain008Builder::new(
 //!     "Stadtwerke GmbH",
@@ -304,6 +307,9 @@
 //! [`Charges::all_included_in_amount`]: camt::Charges::all_included_in_amount
 //! [`Pain002Document::reason_codes`]: pain002::Pain002Document::reason_codes
 
+// Every example is shown in full on docs.rs, the site and GitHub: an unused
+// import or variable in one is a defect the reader copies.
+#![doc(test(attr(deny(warnings))))]
 // The panic-oriented lints (`unwrap_used`, `indexing_slicing`, …) guard the
 // library's own code paths, where a panic on bank input is a real defect.
 // Inside tests, `unwrap()` *is* the assertion, so they are relaxed there.

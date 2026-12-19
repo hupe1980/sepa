@@ -413,7 +413,7 @@ pub enum BicError {
 /// # Examples
 ///
 /// ```
-/// use sepa::bic::{validate_bic, BicError, BicPattern};
+/// use sepa::bic::{validate_bic, BicError};
 ///
 /// assert!(validate_bic("COBADEFFXXX").is_ok());
 /// assert!(validate_bic("DEUTDEDB").is_ok());

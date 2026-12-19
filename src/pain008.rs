@@ -9,12 +9,12 @@
 //! | Schema | Status |
 //! |---|---|
 //! | [`DirectDebitSchema::IsoV8`] — `pain.008.001.08` | Current SEPA version (**default**) |
-//! | [`DirectDebitSchema::IsoV2`] — `pain.008.001.02` | EPC version until Nov 2023; still accepted by many banks |
-//! | [`DirectDebitSchema::DkV2_7`] — `pain.008.003.02` | Legacy DK, end-of-life since Nov 2022 |
+//! | [`DirectDebitSchema::IsoV2`] — `pain.008.001.02` | Previous EPC version; some banks accept it |
+//! | [`DirectDebitSchema::DkV2_7`] — `pain.008.003.02` | Legacy DK, end-of-life |
 //!
 //! Which one a bank requires varies by bank and by regulatory cutover date, so
 //! it is a per-message choice rather than a crate-wide constant. Select it with
-//! [`Pain008Builder::schema`], or parse it from configuration — the enum
+//! [`Pain008Builder::with_schema`], or parse it from configuration — the enum
 //! implements [`FromStr`] over both the message identifier
 //! (`"pain.008.001.02"`) and the full namespace URN.
 //!
@@ -23,13 +23,13 @@
 //! | Scheme | Code | Use |
 //! |---|---|---|
 //! | [`DirectDebitScheme::Core`] | `CORE` | Consumer accounts, default |
-//! | [`DirectDebitScheme::B2b`] | `B2B` | Business accounts only, shorter cycles |
+//! | [`DirectDebitScheme::B2b`] | `B2B` | Business accounts only; no no-reason refund |
 //!
 //! ## Sequence type and batch homogeneity
 //!
 //! ISO 20022 pain.008 places `SeqTp` at the `PmtInf` (payment information)
 //! level, not per-transaction — so one [`DirectDebitGroup`] carries one
-//! sequence type. Set it with [`DirectDebitGroup::sequence_type`] (default:
+//! sequence type. Set it with [`DirectDebitGroup::with_sequence_type`] (default:
 //! `Rcur`), and add a group per sequence type to cover a whole collection run
 //! in a single file.
 //!
@@ -72,8 +72,8 @@
 //! )
 //!     .add_group(
 //!         DirectDebitGroup::new("Creditor GmbH", &creditor, &ci, collect)
-//!             .sequence_type(SequenceType::Rcur)
-//!             .creditor_bic("COBADEFFXXX".parse()?)
+//!             .with_sequence_type(SequenceType::Rcur)
+//!             .with_creditor_bic("COBADEFFXXX".parse()?)
 //!             .add_entry(
 //!                 DirectDebitEntry::new(
 //!                     "MND-00042", "2024-06-01".parse()?, "Max Mustermann",
@@ -85,7 +85,7 @@
 //!     // A B2B collection in the same file, as its own group.
 //!     .add_group(
 //!         DirectDebitGroup::new("Creditor GmbH", &creditor, &ci, collect)
-//!             .scheme(DirectDebitScheme::B2b)
+//!             .with_scheme(DirectDebitScheme::B2b)
 //!             .add_entry(DirectDebitEntry::new(
 //!                 "MND-B2B-001", "2024-01-01".parse()?, "Corporate AG",
 //!                 debtor, 50_000, "INV-001",
@@ -804,7 +804,7 @@ impl DirectDebitEntry {
 /// let ci = validate_creditor_id("DE98ZZZ09999999999")?;
 ///
 /// let first = DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, IsoDate::new(2026, 7, 20)?)
-///     .sequence_type(SequenceType::Frst)
+///     .with_sequence_type(SequenceType::Frst)
 ///     .add_entry(DirectDebitEntry::new(
 ///         "MND-1", "2026-06-01".parse()?, "Neu Kunde", iban.clone(), 5_000, "E2E-1",
 ///     ));
@@ -871,7 +871,7 @@ impl DirectDebitGroup {
 
     /// Override the `PmtInfId`. Defaults as described on [`Pain008Builder`].
     #[must_use]
-    pub fn payment_info_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_payment_info_id(mut self, id: impl Into<String>) -> Self {
         self.payment_info_id = Some(id.into());
         self
     }
@@ -881,27 +881,21 @@ impl DirectDebitGroup {
     /// `SeqTp` sits at `PmtInf` level, so one group carries one sequence type.
     /// Use separate groups to mix `FRST` and `RCUR` in the same file.
     #[must_use]
-    pub fn sequence_type(mut self, st: SequenceType) -> Self {
+    pub fn with_sequence_type(mut self, st: SequenceType) -> Self {
         self.sequence_type = st;
         self
     }
 
     /// Set the scheme (default [`DirectDebitScheme::Core`]).
     #[must_use]
-    pub fn scheme(mut self, scheme: DirectDebitScheme) -> Self {
+    pub fn with_scheme(mut self, scheme: DirectDebitScheme) -> Self {
         self.scheme = scheme;
         self
     }
 
-    /// The requested collection date.
-    #[must_use]
-    pub const fn requested_collection_date(&self) -> IsoDate {
-        self.collection_date
-    }
-
     /// Set the creditor's BIC (`CdtrAgt`).
     #[must_use]
-    pub fn creditor_bic(mut self, bic: Bic) -> Self {
+    pub fn with_creditor_bic(mut self, bic: Bic) -> Self {
         self.creditor_bic = Some(bic);
         self
     }
@@ -912,7 +906,7 @@ impl DirectDebitGroup {
     /// rather than on each collection. See
     /// [`PostalAddress`].
     #[must_use]
-    pub fn creditor_address(mut self, address: PostalAddress) -> Self {
+    pub fn with_creditor_address(mut self, address: PostalAddress) -> Self {
         self.creditor_address = Some(address);
         self
     }
@@ -923,14 +917,14 @@ impl DirectDebitGroup {
     /// banks treat an absent value as `true`, and honour `false` only where a
     /// single-entry agreement exists.
     #[must_use]
-    pub fn batch_booking(mut self, batch: bool) -> Self {
+    pub fn with_batch_booking(mut self, batch: bool) -> Self {
         self.batch_booking = Some(batch);
         self
     }
 
     /// Set the category purpose (`PmtTpInf/CtgyPurp`).
     #[must_use]
-    pub fn category_purpose(mut self, purpose: CategoryPurpose) -> Self {
+    pub fn with_category_purpose(mut self, purpose: CategoryPurpose) -> Self {
         self.category_purpose = Some(purpose);
         self
     }
@@ -939,7 +933,7 @@ impl DirectDebitGroup {
     ///
     /// Mutually exclusive with the per-entry ultimate creditor.
     #[must_use]
-    pub fn ultimate_creditor(mut self, party: impl Into<Party>) -> Self {
+    pub fn with_ultimate_creditor(mut self, party: impl Into<Party>) -> Self {
         self.ultimate_creditor = Some(party.into());
         self
     }
@@ -970,6 +964,88 @@ impl DirectDebitGroup {
         self.entries
             .iter()
             .fold(0i64, |acc, e| acc.saturating_add(e.amount_ct))
+    }
+}
+
+/// Read back what was set. Getters return stored values only; the emitted
+/// `PmtInfId` of an unnamed group is [`Pain008Builder::effective_payment_info_id`].
+impl DirectDebitGroup {
+    /// The `PmtInfId` set with [`with_payment_info_id`](Self::with_payment_info_id), if any.
+    #[must_use]
+    pub fn payment_info_id(&self) -> Option<&str> {
+        self.payment_info_id.as_deref()
+    }
+
+    /// The creditor name (`Cdtr/Nm`).
+    #[must_use]
+    pub fn creditor_name(&self) -> &str {
+        &self.creditor_name
+    }
+
+    /// The creditor account (`CdtrAcct`).
+    #[must_use]
+    pub const fn creditor_iban(&self) -> &Iban {
+        &self.creditor_iban
+    }
+
+    /// The creditor's BIC (`CdtrAgt`), if set.
+    #[must_use]
+    pub const fn creditor_bic(&self) -> Option<&Bic> {
+        self.creditor_bic.as_ref()
+    }
+
+    /// The creditor's postal address, if set.
+    #[must_use]
+    pub const fn creditor_address(&self) -> Option<&PostalAddress> {
+        self.creditor_address.as_ref()
+    }
+
+    /// The SEPA Creditor Identifier (`CdtrSchmeId`).
+    #[must_use]
+    pub const fn creditor_id(&self) -> &CreditorId {
+        &self.creditor_id
+    }
+
+    /// The sequence type (`SeqTp`).
+    #[must_use]
+    pub const fn sequence_type(&self) -> SequenceType {
+        self.sequence_type
+    }
+
+    /// The scheme (`LclInstrm`).
+    #[must_use]
+    pub const fn scheme(&self) -> DirectDebitScheme {
+        self.scheme
+    }
+
+    /// The requested collection date (`ReqdColltnDt`).
+    #[must_use]
+    pub const fn collection_date(&self) -> IsoDate {
+        self.collection_date
+    }
+
+    /// `BtchBookg`, if set.
+    #[must_use]
+    pub const fn batch_booking(&self) -> Option<bool> {
+        self.batch_booking
+    }
+
+    /// The category purpose (`CtgyPurp`), if set.
+    #[must_use]
+    pub const fn category_purpose(&self) -> Option<&CategoryPurpose> {
+        self.category_purpose.as_ref()
+    }
+
+    /// The group-level ultimate creditor, if set.
+    #[must_use]
+    pub const fn ultimate_creditor(&self) -> Option<&Party> {
+        self.ultimate_creditor.as_ref()
+    }
+
+    /// The collections, in emission order.
+    #[must_use]
+    pub fn entries(&self) -> &[DirectDebitEntry] {
+        &self.entries
     }
 }
 
@@ -1033,19 +1109,19 @@ impl Pain008Builder {
     ///     "Stadtwerke GmbH",
     ///     "DD-2026-07-001",
     ///     "2026-07-15T09:00:00".parse()?,
-    /// ).schema(schema);
+    /// ).with_schema(schema);
     /// # let _ = builder;
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
-    pub fn schema(mut self, schema: DirectDebitSchema) -> Self {
+    pub fn with_schema(mut self, schema: DirectDebitSchema) -> Self {
         self.schema = schema;
         self
     }
 
     /// Set how text outside the SEPA character set is handled.
     #[must_use]
-    pub fn charset(mut self, policy: CharsetPolicy) -> Self {
+    pub fn with_charset(mut self, policy: CharsetPolicy) -> Self {
         self.charset = policy;
         self
     }
@@ -1070,8 +1146,35 @@ impl Pain008Builder {
 
     /// The schema version this message will be emitted against.
     #[must_use]
-    pub const fn schema_version(&self) -> DirectDebitSchema {
+    pub const fn schema(&self) -> DirectDebitSchema {
         self.schema
+    }
+
+    /// The initiating party (`InitgPty/Nm`), as set.
+    #[must_use]
+    pub fn initiating_party(&self) -> &str {
+        &self.initiating_party
+    }
+
+    /// The character-set policy applied when building.
+    #[must_use]
+    pub const fn charset(&self) -> CharsetPolicy {
+        self.charset
+    }
+
+    /// The collection groups, in the order they will be emitted as `PmtInf`.
+    #[must_use]
+    pub fn groups(&self) -> &[DirectDebitGroup] {
+        &self.groups
+    }
+
+    /// The `PmtInfId` group `index` will carry: the one set on the group, or
+    /// the one derived from the message id. `None` if there is no such group.
+    ///
+    /// pain.002 and camt.029 quote this value as `OrgnlPmtInfId`.
+    #[must_use]
+    pub fn effective_payment_info_id(&self, index: usize) -> Option<String> {
+        (index < self.groups.len()).then(|| self.pmt_inf_id(index))
     }
 
     /// The `GrpHdr/CreDtTm` this message will carry, exactly as supplied.
@@ -1102,8 +1205,8 @@ impl Pain008Builder {
             .fold(0i64, |acc, g| acc.saturating_add(g.total_ct()))
     }
 
-    /// The effective `PmtInfId` for group `index`.
-    fn payment_info_id(&self, index: usize) -> String {
+    /// The `PmtInfId` for group `index` (in range).
+    fn pmt_inf_id(&self, index: usize) -> String {
         if let Some(id) = self
             .groups
             .get(index)
@@ -1197,7 +1300,7 @@ impl Pain008Builder {
         // `PmtInfId` is what a bank echoes back in pain.002 and in a camt
         // `Btch` block, so two groups sharing one make the booking
         // unattributable — and duplicate detection may drop the second.
-        let id = self.payment_info_id(i);
+        let id = self.pmt_inf_id(i);
         check_id("PmtInf/PmtInfId", &id).at(at)?;
         if !seen_ids.insert(id.clone()) {
             return Err(BuildError::group(
@@ -1324,14 +1427,14 @@ impl Pain008Builder {
     /// )
     ///     .add_group(
     ///         DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, IsoDate::new(2026, 7, 20)?)
-    ///             .sequence_type(SequenceType::Frst)
+    ///             .with_sequence_type(SequenceType::Frst)
     ///             .add_entry(DirectDebitEntry::new(
     ///                 "MND-1", "2026-06-01".parse()?, "Neu Kunde", iban.clone(), 5_000, "E2E-1",
     ///             )),
     ///     )
     ///     .add_group(
     ///         DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, IsoDate::new(2026, 7, 18)?)
-    ///             .sequence_type(SequenceType::Rcur)
+    ///             .with_sequence_type(SequenceType::Rcur)
     ///             .add_entry(DirectDebitEntry::new(
     ///                 "MND-2", "2024-06-01".parse()?, "Alt Kunde", iban.clone(), 7_500, "E2E-2",
     ///             )),
@@ -1393,7 +1496,7 @@ impl Pain008Builder {
         w.write_str("</Nm></InitgPty>\n    </GrpHdr>\n")?;
 
         for (i, g) in self.groups.iter().enumerate() {
-            self.write_group(w, g, &self.payment_info_id(i))?;
+            self.write_group(w, g, &self.pmt_inf_id(i))?;
         }
 
         w.write_str("  </CstmrDrctDbtInitn>\n</Document>")
@@ -1607,12 +1710,12 @@ mod tests {
         )
         .add_group(
             group_on("Stadtwerke GmbH", d("2026-07-20"))
-                .sequence_type(SequenceType::Frst)
+                .with_sequence_type(SequenceType::Frst)
                 .add_entry(entry("MND-NEW", 5_000)),
         )
         .add_group(
             group_on("Stadtwerke GmbH", d("2026-07-18"))
-                .sequence_type(SequenceType::Rcur)
+                .with_sequence_type(SequenceType::Rcur)
                 .add_entry(entry("MND-OLD", 7_500))
                 .add_entry(entry("MND-OLD-2", 2_500)),
         )
@@ -1633,12 +1736,12 @@ mod tests {
         let xml = Pain008Builder::new("Test", "DD-MIX", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 group("Test")
-                    .scheme(DirectDebitScheme::Core)
+                    .with_scheme(DirectDebitScheme::Core)
                     .add_entry(entry("M1", 1_000)),
             )
             .add_group(
                 group("Test")
-                    .scheme(DirectDebitScheme::B2b)
+                    .with_scheme(DirectDebitScheme::B2b)
                     .add_entry(entry("M2", 2_000)),
             )
             .build()
@@ -1652,17 +1755,17 @@ mod tests {
         let xml = Pain008Builder::new("Test", "DD-ADR", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 group("Stadtwerke GmbH")
-                    .creditor_address(
+                    .with_creditor_address(
                         crate::PostalAddress::new("Berlin", "DE")
                             .unwrap()
-                            .street("Hauptstrasse")
-                            .building_number("1"),
+                            .with_street("Hauptstrasse")
+                            .with_building_number("1"),
                     )
                     .add_entry(
                         entry("M1", 1_000).with_debtor_address(
                             crate::PostalAddress::new("Wien", "AT")
                                 .unwrap()
-                                .post_code("1010"),
+                                .with_post_code("1010"),
                         ),
                     ),
             )
@@ -1682,7 +1785,7 @@ mod tests {
     #[test]
     fn an_address_on_a_schema_without_one_is_rejected() {
         let err = Pain008Builder::new("Test", "DD-DK-ADR", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(DirectDebitSchema::DkV2_7)
+            .with_schema(DirectDebitSchema::DkV2_7)
             .add_group(
                 group("Test").add_entry(
                     entry("M1", 100)
@@ -1752,10 +1855,10 @@ mod tests {
         let modern = crate::validate_bic("E097DEFF").unwrap();
         let build = |schema| {
             Pain008Builder::new("Acme", "DD-1", "2026-07-15T09:00:00".parse().unwrap())
-                .schema(schema)
+                .with_schema(schema)
                 .add_group(
                     DirectDebitGroup::new("Acme", &de_iban(), &ci(), d("2026-07-20"))
-                        .creditor_bic(modern.clone())
+                        .with_creditor_bic(modern.clone())
                         .add_entry(entry("MND-1", 1_000)),
                 )
                 .build()
@@ -1778,10 +1881,10 @@ mod tests {
     #[test]
     fn legacy_dk_schema_uses_bic_element() {
         let xml = Pain008Builder::new("Test", "DD-DK", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(DirectDebitSchema::DkV2_7)
+            .with_schema(DirectDebitSchema::DkV2_7)
             .add_group(
                 group("Test")
-                    .creditor_bic("COBADEFF".parse().unwrap())
+                    .with_creditor_bic("COBADEFF".parse().unwrap())
                     .add_entry(entry("M1", 1_000)),
             )
             .build()
@@ -1872,7 +1975,7 @@ mod tests {
         let b = Pain008Builder::new("Test", "DD-ULT", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 group("Test")
-                    .ultimate_creditor(Party::new("Gruppe"))
+                    .with_ultimate_creditor(Party::new("Gruppe"))
                     .add_entry(entry("M1", 100).with_ultimate_creditor(Party::new("Transaktion"))),
             );
         assert_eq!(
@@ -2036,7 +2139,7 @@ mod tests {
     fn strict_charset_policy_rejects_umlauts_in_names() {
         assert!(matches!(
             one_group("Müller GmbH")
-                .charset(CharsetPolicy::Strict)
+                .with_charset(CharsetPolicy::Strict)
                 .build()
                 .unwrap_err()
                 .kind,
@@ -2050,7 +2153,7 @@ mod tests {
         // that is a banking-calendar answer this crate cannot give, and it
         // would make a batch depend on the machine clock.
         let group = group_on("Test", d("2026-07-20"));
-        assert_eq!(group.requested_collection_date(), d("2026-07-20"));
+        assert_eq!(group.collection_date(), d("2026-07-20"));
     }
 
     #[test]
@@ -2073,10 +2176,10 @@ mod tests {
     #[test]
     fn the_epc_legacy_schema_uses_the_pre_2019_bic_element() {
         let xml = Pain008Builder::new("Test", "DD-V2", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(DirectDebitSchema::IsoV2)
+            .with_schema(DirectDebitSchema::IsoV2)
             .add_group(
                 group("Test")
-                    .creditor_bic("COBADEFF".parse().unwrap())
+                    .with_creditor_bic("COBADEFF".parse().unwrap())
                     .add_entry(entry("M1", 1_000)),
             )
             .build()
@@ -2093,7 +2196,7 @@ mod tests {
         // the current placement is schema-invalid there.
         let build = |schema| {
             Pain008Builder::new("Test", "DD-AMD", "2026-07-15T09:00:00".parse().unwrap())
-                .schema(schema)
+                .with_schema(schema)
                 .add_group(group("Test").add_entry(
                     entry("M1", 1_000).with_amendment(MandateAmendment::debtor_account_changed()),
                 ))
@@ -2115,5 +2218,112 @@ mod tests {
             );
             assert!(!xml.contains("OrgnlDbtrAgt"));
         }
+    }
+
+    #[test]
+    fn read_back_two_runs_for_one_mandate() {
+        // One mandate collected twice in a week: two pre-notified runs.
+        let msg = Pain008Builder::new(
+            "Stadtwerke GmbH",
+            "DD-W1",
+            "2027-01-04T08:00:00".parse().unwrap(),
+        )
+        .add_group(
+            group_on("Stadtwerke GmbH", d("2027-01-05"))
+                .with_sequence_type(SequenceType::Frst)
+                .add_entry(entry("MND-7", 4_200)),
+        )
+        .add_group(
+            group_on("Stadtwerke GmbH", d("2027-01-08"))
+                .with_sequence_type(SequenceType::Rcur)
+                .add_entry(entry("MND-7", 1_000)),
+        );
+
+        let plan: Vec<_> = msg
+            .groups()
+            .iter()
+            .map(|g| {
+                let e = &g.entries()[0];
+                (
+                    g.sequence_type(),
+                    g.collection_date(),
+                    e.mandate_ref.as_str(),
+                    e.amount_ct,
+                )
+            })
+            .collect();
+        assert_eq!(
+            plan,
+            [
+                (SequenceType::Frst, d("2027-01-05"), "MND-7", 4_200),
+                (SequenceType::Rcur, d("2027-01-08"), "MND-7", 1_000),
+            ]
+        );
+        assert_eq!(msg.groups()[0].creditor_id(), &ci());
+
+        // The plan is what the file carries, block by block.
+        let xml = msg.build().unwrap();
+        let blocks: Vec<&str> = xml.split("<PmtInf>").skip(1).collect();
+        assert_eq!(blocks.len(), 2);
+        for (i, (block, g)) in blocks.iter().zip(msg.groups()).enumerate() {
+            assert!(block.contains(&format!("<SeqTp>{}</SeqTp>", g.sequence_type().as_code())));
+            assert!(block.contains(&g.collection_date().to_string()));
+            // Unset id reads as absent; the emitted one is the effective id.
+            assert_eq!(g.payment_info_id(), None);
+            let id = msg.effective_payment_info_id(i).unwrap();
+            assert!(block.contains(&format!("<PmtInfId>{id}</PmtInfId>")));
+        }
+        assert_eq!(msg.effective_payment_info_id(2), None);
+    }
+
+    #[test]
+    fn read_back_every_group_setting() {
+        let bic = crate::validate_bic("COBADEFFXXX").unwrap();
+        let address = PostalAddress::new("Berlin", "DE").unwrap();
+        let g = group("Stadtwerke GmbH")
+            .with_payment_info_id("PMT-1")
+            .with_sequence_type(SequenceType::Fnal)
+            .with_scheme(DirectDebitScheme::B2b)
+            .with_creditor_bic(bic.clone())
+            .with_creditor_address(address.clone())
+            .with_batch_booking(false)
+            .with_category_purpose(CategoryPurpose::Sala)
+            .with_ultimate_creditor("Stadtwerke Holding")
+            .add_entry(entry("MND-1", 100));
+        assert_eq!(g.payment_info_id(), Some("PMT-1"));
+        assert_eq!(g.creditor_name(), "Stadtwerke GmbH");
+        assert_eq!(g.creditor_iban(), &de_iban());
+        assert_eq!(g.creditor_bic(), Some(&bic));
+        assert_eq!(g.creditor_address(), Some(&address));
+        assert_eq!(g.creditor_id(), &ci());
+        assert_eq!(g.sequence_type(), SequenceType::Fnal);
+        assert_eq!(g.scheme(), DirectDebitScheme::B2b);
+        assert_eq!(g.collection_date(), d("2026-07-20"));
+        assert_eq!(g.batch_booking(), Some(false));
+        assert_eq!(g.category_purpose(), Some(&CategoryPurpose::Sala));
+        assert_eq!(
+            g.ultimate_creditor(),
+            Some(&Party::from("Stadtwerke Holding"))
+        );
+        assert_eq!(g.entries().len(), 1);
+
+        let unset = group("X");
+        assert_eq!(
+            (
+                unset.payment_info_id(),
+                unset.creditor_bic(),
+                unset.batch_booking()
+            ),
+            (None, None, None)
+        );
+
+        let msg = Pain008Builder::new("Init", "DD-9", "2026-07-15T09:00:00".parse().unwrap())
+            .with_schema(DirectDebitSchema::IsoV2)
+            .with_charset(CharsetPolicy::Strict)
+            .add_group(g);
+        assert_eq!(msg.initiating_party(), "Init");
+        assert_eq!(msg.schema(), DirectDebitSchema::IsoV2);
+        assert_eq!(msg.charset(), CharsetPolicy::Strict);
+        assert_eq!(msg.effective_payment_info_id(0).as_deref(), Some("PMT-1"));
     }
 }

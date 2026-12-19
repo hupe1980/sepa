@@ -1,5 +1,5 @@
 +++
-title = "Getting started"
+title = "Getting started with SEPA XML in Rust"
 description = "Install the sepa crate, validate an IBAN, and build your first SEPA credit transfer and direct debit file in Rust. Feature flags and message shape."
 weight = 1
 +++
@@ -7,18 +7,17 @@ weight = 1
 ## Install
 
 ```sh
-cargo add sepa@0.11
+cargo add sepa@0.12
 ```
 
-These guides target 0.11. For an unpublished checkout, use
-`cargo add sepa --path /path/to/sepa` instead.
+These guides target 0.12.
 
 The crate needs Rust **1.88** or newer. Its mandatory dependencies are
 `thiserror` and `quick-xml`; two features are opt-in:
 
 ```sh
-cargo add sepa@0.11 --features serde   # Supported values, payment inputs and reports
-cargo add sepa@0.11 --features time    # IsoDate <-> time::Date
+cargo add sepa@0.12 --features serde   # Supported values, payment inputs and reports
+cargo add sepa@0.12 --features time    # IsoDate <-> time::Date
 ```
 
 `time` is conversion-only; the crate's own date arithmetic does not depend on it.
@@ -113,17 +112,23 @@ same inputs produce the same file byte for byte.
 `build()` returns a `String`. For large batches, stream with `write_to`.
 Validation runs first, so a rejected batch leaves the target untouched.
 
-```rust
+```rust,no_run
 use sepa::Pain008Builder;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
-fn write_batch(builder: &Pain008Builder) -> Result<(), Box<dyn std::error::Error>> {
+fn write_batch(builder: &Pain008Builder, path: &str) -> Result<(), Box<dyn std::error::Error>> {
     builder.validate()?;
-    let mut writer = BufWriter::new(File::create("collections.xml")?);
+    let mut writer = BufWriter::new(File::create(path)?);
     builder.write_to(&mut writer)?;
     writer.flush()?;
     Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let run = Pain008Builder::new("Stadtwerke GmbH", "DD-1", "2026-07-15T09:00:00".parse()?);
+    // ...add groups...
+    write_batch(&run, "collections.xml")
 }
 ```
 

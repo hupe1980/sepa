@@ -1,5 +1,5 @@
 +++
-title = "Direct debits"
+title = "SEPA direct debits (pain.008)"
 description = "Build SEPA Direct Debit files (pain.008) in Rust: CORE and B2B, FRST and RCUR in one file, TARGET business days, mandate amendments and SMNDA."
 weight = 4
 +++
@@ -25,14 +25,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let debtor = validate_iban("NL91ABNA0417164300")?;
     let ci = validate_creditor_id("DE98ZZZ09999999999")?;
 
-    let xml = Pain008Builder::new(
+    let run = Pain008Builder::new(
         "Stadtwerke GmbH",
         "DD-2026-07-001",
         "2026-07-15T09:00:00".parse()?,
     )
         .add_group(
             DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 20)?)
-                .sequence_type(SequenceType::Frst)
+                .with_sequence_type(SequenceType::Frst)
                 .add_entry(DirectDebitEntry::new(
                     "MND-1",
                     "2026-06-01".parse()?,
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .add_group(
             DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 18)?)
-                .sequence_type(SequenceType::Rcur)
+                .with_sequence_type(SequenceType::Rcur)
                 .add_entry(DirectDebitEntry::new(
                     "MND-2",
                     "2024-06-01".parse()?,
@@ -53,9 +53,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     7_500,
                     "E2E-2",
                 )),
-        )
-        .build()?;
+        );
 
+    let xml = run.build()?;
     assert!(xml.contains("<SeqTp>FRST</SeqTp>"));
     assert!(xml.contains("<SeqTp>RCUR</SeqTp>"));
     Ok(())
@@ -68,6 +68,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `RCUR` | Every subsequent collection |
 | `FNAL` | Final collection; the mandate ends after it |
 | `OOFF` | One-off — no `FRST`/`RCUR` lifecycle at all |
+
+## Checking a run before it is sent
+
+Every builder reads back what it will emit: `with_*` sets a value, the bare
+name reads it. Assert on the plan, not on XML text:
+
+```rust
+use sepa::{
+    DirectDebitEntry, DirectDebitGroup, IsoDate, Pain008Builder, SequenceType,
+    validate_creditor_id, validate_iban,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let creditor = validate_iban("DE89370400440532013000")?;
+    let debtor = validate_iban("NL91ABNA0417164300")?;
+    let ci = validate_creditor_id("DE98ZZZ09999999999")?;
+    let signed = IsoDate::new(2026, 6, 1)?;
+
+    // One mandate, collected twice in one week.
+    let run = Pain008Builder::new("Stadtwerke GmbH", "DD-W1", "2027-01-04T08:00:00".parse()?)
+        .add_group(
+            DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2027, 1, 5)?)
+                .with_sequence_type(SequenceType::Frst)
+                .add_entry(DirectDebitEntry::new("MND-7", signed, "Max Mustermann", debtor.clone(), 4_200, "E2E-1")),
+        )
+        .add_group(
+            DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2027, 1, 8)?)
+                .with_sequence_type(SequenceType::Rcur)
+                .add_entry(DirectDebitEntry::new("MND-7", signed, "Max Mustermann", debtor, 1_000, "E2E-2")),
+        );
+
+    let [first, second] = run.groups() else { panic!("two groups") };
+    assert_eq!(first.sequence_type(), SequenceType::Frst);
+    assert_eq!(second.collection_date(), IsoDate::new(2027, 1, 8)?);
+    assert_eq!(second.entries()[0].mandate_ref, "MND-7");
+
+    // The PmtInfId each group will carry, as status reports quote it back.
+    assert_eq!(run.effective_payment_info_id(1).as_deref(), Some("DD-W1-2"));
+    Ok(())
+}
+```
+
+Groups are emitted in insertion order with the values as set (text after the
+[character-set policy](@/docs/validation.md)). `build()` enforces the EPC
+rules; CI validates the output against the ISO and DK schemas.
 
 ## Choosing the collection date
 
@@ -108,7 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ci = validate_creditor_id("DE98ZZZ09999999999")?;
 
     let b2b = DirectDebitGroup::new("Stadtwerke GmbH", &iban, &ci, IsoDate::new(2026, 7, 20)?)
-        .scheme(DirectDebitScheme::B2b);
+        .with_scheme(DirectDebitScheme::B2b);
 
     assert_eq!(b2b.entry_count(), 0);
     Ok(())
@@ -147,7 +192,7 @@ The other cases are `creditor_id_changed`, `creditor_name_changed`,
 carrying no actual change.
 
 > **`SMNDA` placement.** *Same mandate, new debtor account* goes in
-> `OrgnlDbtrAcct` (EPC placement since November 2016); the legacy German schema
+> `OrgnlDbtrAcct` (EPC placement); the legacy German schema
 > only allows `OrgnlDbtrAgt`, which the crate uses when that schema is
 > selected. Stating the previous IBAN and marking `SMNDA` fill the same
 > element, so setting both is an error.

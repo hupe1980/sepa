@@ -43,9 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // This library's address type requires town and country.
     let creditor_address = PostalAddress::new("Musterstadt", "DE")?
-        .street("Rathausplatz")
-        .building_number("1")
-        .post_code("12345");
+        .with_street("Rathausplatz")
+        .with_building_number("1")
+        .with_post_code("12345");
 
     println!("Creditor: {} ({creditor_bic})", creditor_iban.as_str());
     println!("Debtor A: {debtor_a}"); // Display groups in fours
@@ -64,10 +64,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &creditor_id,
         IsoDate::new(2026, 7, 20)?,
     )
-    .payment_info_id("DD-2026-07-001")
-    .sequence_type(SequenceType::Frst)
-    .creditor_bic(creditor_bic.clone())
-    .creditor_address(creditor_address.clone());
+    .with_payment_info_id("DD-2026-07-001")
+    .with_sequence_type(SequenceType::Frst)
+    .with_creditor_bic(creditor_bic.clone())
+    .with_creditor_address(creditor_address.clone());
     let first_entry = DirectDebitEntry::new(
         "MND-00042",
         "2026-06-01".parse()?, // rejected here if malformed, not by the bank
@@ -84,9 +84,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &creditor_id,
         IsoDate::new(2026, 7, 18)?,
     )
-    .payment_info_id("DD-2026-07-002")
-    .sequence_type(SequenceType::Rcur)
-    .creditor_bic(creditor_bic);
+    .with_payment_info_id("DD-2026-07-002")
+    .with_sequence_type(SequenceType::Rcur)
+    .with_creditor_bic(creditor_bic);
     let recurring_entry = DirectDebitEntry::new(
         "MND-00099",
         "2023-11-15".parse()?,
@@ -133,12 +133,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // its CreDtTm and the totals all come across.
         OriginalMessage::from_direct_debit(&pain008),
     )
-    .case_id("CASE-2026-07-001")
+    .with_case_id("CASE-2026-07-001")
     .add_group(
         CancellationGroup::new("DD-2026-07-001").add_entry(
             CancellationEntry::new("ABSCHLAG-2026-07-A", CancellationReason::Dupl)
-                .original_amount(8_500)
-                .additional_info("Doppelte Einreichung"),
+                .with_original_amount(8_500)
+                .with_additional_info("Doppelte Einreichung"),
         ),
     )
     .build()?;
@@ -193,7 +193,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "2026-07-15T09:00:00".parse()?,
         "DD-2026-07-001",
     )
-    .creditor_agent(validate_bic("COBADEFFXXX")?)
+    .with_creditor_agent(validate_bic("COBADEFFXXX")?)
     .add_group(
         ReversalGroup::new("DD-2026-07-002").add_entry(ReversalEntry::reverse(
             &recurring_group,
@@ -229,7 +229,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &creditor_iban,
             IsoDate::new(2026, 7, 22)?,
         )
-        .debtor_address(creditor_address)
+        .with_debtor_address(creditor_address)
         .add_entry(
             CreditTransferEntry::new(
                 "Franz Huber",
@@ -240,7 +240,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_reference(reference)
             // Hybrid: the town and country are structured, the rest is
             // one free-text line.
-            .with_creditor_address(PostalAddress::new("Wien", "AT")?.line("Stephansplatz 3/2")),
+            .with_creditor_address(PostalAddress::new("Wien", "AT")?.add_line("Stephansplatz 3/2")),
         ),
     )
     .build()?;

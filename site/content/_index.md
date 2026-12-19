@@ -1,18 +1,59 @@
 +++
-title = "sepa — SEPA payment files for Rust"
+title = "sepa — SEPA XML payment files for Rust (pain.001, pain.008, camt.053)"
 description = "SEPA payment files for Rust: validate IBAN and BIC, build pain.001 and pain.008, parse pain.002 and camt.053 bank reports, and match them to your payments."
 template = "index.html"
+
+[extra]
+
+[[extra.faq]]
+q = "Does it send payments to my bank?"
+a = "No. It builds and parses the XML files; uploading them (EBICS, an online-banking portal, an API) stays with you."
+
+[[extra.faq]]
+q = "Which ISO 20022 versions does it write?"
+a = "`pain.001.001.09` and `pain.008.001.08` by default, the versions the EPC rulebooks mandate; older ones are selectable."
+link = "@/docs/schema-versions.md"
+link_text = "Schema versions"
+
+[[extra.faq]]
+q = "How do I match a bank's status report or statement to my payment?"
+a = "Every reader exposes the original references as `refs`, and `TransactionRefs::matches` tells you whether a record is yours, unrelated, or contradicts yours."
+link = "@/docs/reconciliation.md"
+link_text = "Matching reports to payments"
+
+[[extra.faq]]
+q = "Which day can I collect a direct debit on?"
+a = "A TARGET business day: `IsoDate::is_target_day()`, `next_target_day()` and `plus_target_days()` apply the legal closing days, Easter included. Your bank's cut-off is yours to add."
+link = "@/docs/direct-debits.md"
+link_text = "Direct debits"
+
+[[extra.faq]]
+q = "What does reason code AM04 or MD06 mean?"
+a = "`ReasonCode::name()` gives the ISO name of every code in the EPC's reason-code guidance (\"Insufficient Funds\", \"Refund Request By End Customer\"), and `is_customer_decision()` flags refunds and refusals you should not collect again."
+link = "@/docs/status-reports.md"
+link_text = "Status reports"
+
+[[extra.faq]]
+q = "Is a schema-valid file accepted by the bank?"
+a = "Not necessarily. The XSD allows values that SEPA rules reject, such as a 140-character name or a zero amount. `build()` enforces those rules before any XML exists."
+link = "@/docs/validation.md"
+link_text = "Validation"
+
+[[extra.faq]]
+q = "How do I test a payment file before sending it?"
+a = "Every builder reads back what it will emit: `groups()`, each group's sequence type and dates, and the `PmtInfId` each group will carry. Assert on those instead of searching the XML text."
+link = "@/docs/direct-debits.md#checking-a-run-before-it-is-sent"
+link_text = "Checking a run"
 +++
 
-## Why another SEPA crate
+## What it does
 
-XSD validity does not establish SEPA profile compliance or bank acceptance.
-For example, an ISO name field may allow 140 characters while the applicable
-current customer-to-PSP SEPA profile limits it to 70. Verification of Payee
-obligations depend on the applicable jurisdiction, PSP and implementation date.
-
-This crate validates supported message rules and preserves unresolved reported
-facts. It does not execute payments or certify a bank's acceptance.
+`sepa` builds and reads SEPA ISO 20022 XML in Rust. Out: pain.001 credit
+transfers, pain.008 direct debits, pain.007 reversals, camt.055 recalls. In:
+pain.002 status reports, camt.052/053/054 statements and camt.029 recall
+answers. `build()` enforces the EPC rules the XSD misses (the XSD allows a
+140-character name; SEPA allows 70). It does not send payments or certify bank
+acceptance.
 
 <ul class="feature-grid">
 <li><strong>Checked value types</strong><p>An <code>Iban</code> has passed mod-97 <em>and</em> the recorded national BBAN structure. An <code>IsoDate</code> is a real calendar day. Structured/hybrid addresses require town and country; optional content is validated when building.</p></li>
@@ -28,8 +69,8 @@ facts. It does not execute payments or certify a bank's acceptance.
 
 ## A collection run in one file
 
-Sequence type lives on the payment group, so a real direct debit run — first
-collections alongside recurring ones — is one message, not two submissions.
+Sequence type lives on the payment group, so first and recurring collections
+go in one file.
 
 ```rust
 use sepa::{
@@ -47,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let xml = Pain008Builder::new("Stadtwerke GmbH", "DD-2026-07-001", created_at)
         .add_group(
             DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 20)?)
-                .sequence_type(SequenceType::Frst)
+                .with_sequence_type(SequenceType::Frst)
                 .add_entry(DirectDebitEntry::new(
                     "MND-1",
                     "2026-06-01".parse()?,
@@ -59,7 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .add_group(
             DirectDebitGroup::new("Stadtwerke GmbH", &creditor, &ci, IsoDate::new(2026, 7, 18)?)
-                .sequence_type(SequenceType::Rcur)
+                .with_sequence_type(SequenceType::Rcur)
                 .add_entry(DirectDebitEntry::new(
                     "MND-2",
                     "2024-06-01".parse()?,
@@ -91,7 +132,7 @@ accepts a file. Two schemes can share a message and share none of its rules.
 | **SCT Inst** — Instant Credit Transfer | as SCT, `LclInstrm=INST` | ✅ |
 | **SDD Core** | `pain.008` · `pain.007` · `pain.002` · `camt.05x` | ✅ |
 | **SDD B2B** | as SDD Core, `LclInstrm=B2B` | ✅ |
-| **OCT Inst** — One-Leg Out Instant | the same three messages, `SvcLvl=EOLO` | ✅ |
+| **OCT Inst** — One-Leg Out Instant | as SCT Inst, `SvcLvl=EOLO` | ✅ |
 
 Verification of Payee *results* are read from `pain.002`. VoP, SEPA
 Request-To-Pay and SPAA *requests* are REST APIs — SRTP's `pain.013`/`pain.014`
@@ -114,37 +155,3 @@ travel as JSON — so they are out of scope for a library that builds XML.
 Plus IBAN and BIC validation, SEPA Creditor Identifiers, ISO 11649 RF
 references, structured postal addresses, and the real EPC217-08 character
 conversion table.
-
-## FAQ
-
-**Does it send payments to my bank?**
-No. It builds and parses the XML files; uploading them (EBICS, an online-banking
-portal, an API) stays with you.
-
-**Which ISO 20022 versions does it write?**
-`pain.001.001.09` and `pain.008.001.08` by default, the versions SEPA has
-mandated since November 2023, with older ones selectable. See
-[schema versions](@/docs/schema-versions.md).
-
-**How do I match a bank's status report or statement to my payment?**
-Every reader exposes the original references as `refs`, and
-`TransactionRefs::matches` tells you whether a record is yours, unrelated, or
-contradicts itself. See [matching reports to payments](@/docs/reconciliation.md).
-
-**Which day can I collect a direct debit on?**
-A TARGET business day: `IsoDate::is_target_day()`, `next_target_day()` and
-`plus_target_days()` apply the legal closing days, Easter included. Your bank's
-cut-off is yours to add. See [direct debits](@/docs/direct-debits.md).
-
-**What does reason code AM04 or MD06 mean?**
-`ReasonCode::name()` gives the ISO name of every code in the EPC's reason-code
-guidance ("Insufficient Funds", "Refund Request By End Customer"), and
-`is_customer_decision()` flags refunds and refusals you should not collect
-again. See [status reports](@/docs/status-reports.md).
-
-**Is a schema-valid file accepted by the bank?**
-Not necessarily. The XSD allows values that SEPA rules reject, such as a
-140-character name or a zero amount. `build()` enforces those rules before any
-XML exists. See [validation](@/docs/validation.md).
-
-[Read the documentation →](@/docs/_index.md)

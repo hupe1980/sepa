@@ -33,11 +33,11 @@
 //! | Schema | Variant | Use |
 //! |---|---|---|
 //! | `pain.001.001.09` | [`CreditTransferSchema::IsoV9`] | Current SEPA version (**default**) |
-//! | `pain.001.001.03` | [`CreditTransferSchema::IsoV3`] | EPC version until Nov 2023; still accepted by many banks |
-//! | `pain.001.003.03` | [`CreditTransferSchema::DkV2_7`] | Legacy DK V2.7, end-of-life since Nov 2022 |
+//! | `pain.001.001.03` | [`CreditTransferSchema::IsoV3`] | Previous EPC version; some banks accept it |
+//! | `pain.001.003.03` | [`CreditTransferSchema::DkV2_7`] | Legacy DK V2.7, end-of-life |
 //!
 //! Which one a bank requires varies by bank and by regulatory cutover date, so
-//! it is a per-message choice. Select it with [`Pain001Builder::schema`], or
+//! it is a per-message choice. Select it with [`Pain001Builder::with_schema`], or
 //! parse it from configuration — the enum implements [`FromStr`]
 //! over both the message identifier (`"pain.001.001.03"`) and the namespace URN.
 //!
@@ -96,7 +96,7 @@
 //! )
 //!     .add_group(
 //!         CreditTransferGroup::new("Acme GmbH", &debtor, execute)
-//!             .kind(CreditTransferKind::Instant)
+//!             .with_kind(CreditTransferKind::Instant)
 //!             .add_entry(CreditTransferEntry::new("Max", creditor, 5_000, "INST-001")),
 //!     )
 //!     .build()?;
@@ -110,7 +110,7 @@
 //! )
 //!     .add_group(
 //!         CreditTransferGroup::new("Acme GmbH", &debtor, execute)
-//!             .kind(CreditTransferKind::OneLegOutInstant)
+//!             .with_kind(CreditTransferKind::OneLegOutInstant)
 //!             .add_entry(
 //!                 CreditTransferEntry::new("Payee", creditor2, 5_000, "OCT-001")
 //!                     .with_currency("USD".parse()?)
@@ -532,7 +532,7 @@ impl std::fmt::Display for ChargeBearer {
 ///
 /// // A scheduled instant transfer — a day and a time.
 /// let timed = CreditTransferGroup::new("Acme", &iban, "2026-07-20T11:00:00Z".parse::<IsoDateTime>()?)
-///     .kind(CreditTransferKind::Instant);
+///     .with_kind(CreditTransferKind::Instant);
 /// # let _ = (plain, timed);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -850,32 +850,14 @@ impl CreditTransferGroup {
     /// `MsgId-<n>` when there are several — truncated if needed to stay inside
     /// the 35-character limit.
     #[must_use]
-    pub fn payment_info_id(mut self, id: impl Into<String>) -> Self {
+    pub fn with_payment_info_id(mut self, id: impl Into<String>) -> Self {
         self.payment_info_id = Some(id.into());
         self
     }
 
-    /// Which EPC scheme this group is executed under.
-    #[must_use]
-    pub const fn scheme(&self) -> CreditTransferKind {
-        self.kind
-    }
-
-    /// When this group is to execute, in whichever form it was given.
-    #[must_use]
-    pub const fn execution(&self) -> ExecutionMoment {
-        self.execution
-    }
-
-    /// The day this group is to execute on, whether or not a time was set.
-    #[must_use]
-    pub const fn requested_execution_date(&self) -> IsoDate {
-        self.execution.date()
-    }
-
     /// Set the debtor's BIC (`DbtrAgt`).
     #[must_use]
-    pub fn debtor_bic(mut self, bic: Bic) -> Self {
+    pub fn with_debtor_bic(mut self, bic: Bic) -> Self {
         self.debtor_bic = Some(bic);
         self
     }
@@ -886,7 +868,7 @@ impl CreditTransferGroup {
     /// rather than on each transfer. See
     /// [`PostalAddress`].
     #[must_use]
-    pub fn debtor_address(mut self, address: PostalAddress) -> Self {
+    pub fn with_debtor_address(mut self, address: PostalAddress) -> Self {
         self.debtor_address = Some(address);
         self
     }
@@ -896,7 +878,7 @@ impl CreditTransferGroup {
     /// Defaults to [`CreditTransferKind::Standard`]. The scheme decides
     /// `SvcLvl`, `LclInstrm` and which `ChrgBr` values are legal; the schema
     /// version is chosen once for the whole message and is a separate axis —
-    /// see [`Pain001Builder::schema`].
+    /// see [`Pain001Builder::with_schema`].
     ///
     /// # Examples
     ///
@@ -906,12 +888,12 @@ impl CreditTransferGroup {
     /// # let iban = validate_iban("DE89370400440532013000")?;
     /// # let day = IsoDate::new(2026, 7, 20)?;
     /// let g = CreditTransferGroup::new("Acme", &iban, day)
-    ///     .kind(CreditTransferKind::Instant);
-    /// assert_eq!(g.scheme(), CreditTransferKind::Instant);
+    ///     .with_kind(CreditTransferKind::Instant);
+    /// assert_eq!(g.kind(), CreditTransferKind::Instant);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
-    pub fn kind(mut self, kind: CreditTransferKind) -> Self {
+    pub fn with_kind(mut self, kind: CreditTransferKind) -> Self {
         self.kind = kind;
         self
     }
@@ -923,7 +905,7 @@ impl CreditTransferGroup {
     /// allow is a [`ValidationError::ChargeBearerNotAllowed`] at `build()`
     /// rather than a file the bank answers.
     #[must_use]
-    pub fn charge_bearer(mut self, bearer: ChargeBearer) -> Self {
+    pub fn with_charge_bearer(mut self, bearer: ChargeBearer) -> Self {
         self.charge_bearer = Some(bearer);
         self
     }
@@ -945,7 +927,7 @@ impl CreditTransferGroup {
     /// an absent value as `true`. `false` takes effect only where a
     /// single-entry agreement is in place.
     #[must_use]
-    pub fn batch_booking(mut self, batch: bool) -> Self {
+    pub fn with_batch_booking(mut self, batch: bool) -> Self {
         self.batch_booking = Some(batch);
         self
     }
@@ -958,7 +940,7 @@ impl CreditTransferGroup {
     /// two; this crate emits it at group level only, so the conflict is not
     /// expressible.
     #[must_use]
-    pub fn category_purpose(mut self, purpose: CategoryPurpose) -> Self {
+    pub fn with_category_purpose(mut self, purpose: CategoryPurpose) -> Self {
         self.category_purpose = Some(purpose);
         self
     }
@@ -968,7 +950,7 @@ impl CreditTransferGroup {
     /// Mutually exclusive with the per-entry ultimate debtor: the DK rules
     /// require one level or the other, never both.
     #[must_use]
-    pub fn ultimate_debtor(mut self, party: impl Into<Party>) -> Self {
+    pub fn with_ultimate_debtor(mut self, party: impl Into<Party>) -> Self {
         self.ultimate_debtor = Some(party.into());
         self
     }
@@ -999,6 +981,89 @@ impl CreditTransferGroup {
         self.entries
             .iter()
             .fold(0i64, |acc, e| acc.saturating_add(e.amount_ct))
+    }
+}
+
+/// Read back what was set. Getters return stored values only; the emitted
+/// `PmtInfId` of an unnamed group is [`Pain001Builder::effective_payment_info_id`]
+/// and the emitted charge bearer is [`effective_charge_bearer`](Self::effective_charge_bearer).
+impl CreditTransferGroup {
+    /// The `PmtInfId` set with [`with_payment_info_id`](Self::with_payment_info_id), if any.
+    #[must_use]
+    pub fn payment_info_id(&self) -> Option<&str> {
+        self.payment_info_id.as_deref()
+    }
+
+    /// The debtor name (`Dbtr/Nm`).
+    #[must_use]
+    pub fn debtor_name(&self) -> &str {
+        &self.debtor_name
+    }
+
+    /// The debtor account (`DbtrAcct`).
+    #[must_use]
+    pub const fn debtor_iban(&self) -> &Iban {
+        &self.debtor_iban
+    }
+
+    /// The debtor's BIC (`DbtrAgt`), if set.
+    #[must_use]
+    pub const fn debtor_bic(&self) -> Option<&Bic> {
+        self.debtor_bic.as_ref()
+    }
+
+    /// The debtor's postal address, if set.
+    #[must_use]
+    pub const fn debtor_address(&self) -> Option<&PostalAddress> {
+        self.debtor_address.as_ref()
+    }
+
+    /// When this group is to execute, in whichever form it was given.
+    #[must_use]
+    pub const fn execution(&self) -> ExecutionMoment {
+        self.execution
+    }
+
+    /// The day this group is to execute on, whether or not a time was set.
+    #[must_use]
+    pub const fn execution_date(&self) -> IsoDate {
+        self.execution.date()
+    }
+
+    /// The EPC scheme this group is executed under.
+    #[must_use]
+    pub const fn kind(&self) -> CreditTransferKind {
+        self.kind
+    }
+
+    /// The charge bearer set with [`with_charge_bearer`](Self::with_charge_bearer), if any.
+    #[must_use]
+    pub const fn charge_bearer(&self) -> Option<ChargeBearer> {
+        self.charge_bearer
+    }
+
+    /// `BtchBookg`, if set.
+    #[must_use]
+    pub const fn batch_booking(&self) -> Option<bool> {
+        self.batch_booking
+    }
+
+    /// The category purpose (`CtgyPurp`), if set.
+    #[must_use]
+    pub const fn category_purpose(&self) -> Option<&CategoryPurpose> {
+        self.category_purpose.as_ref()
+    }
+
+    /// The group-level ultimate debtor, if set.
+    #[must_use]
+    pub const fn ultimate_debtor(&self) -> Option<&Party> {
+        self.ultimate_debtor.as_ref()
+    }
+
+    /// The transfers, in emission order.
+    #[must_use]
+    pub fn entries(&self) -> &[CreditTransferEntry] {
+        &self.entries
     }
 }
 
@@ -1050,14 +1115,14 @@ impl Pain001Builder {
     /// Select the pain.001 schema version (default
     /// [`CreditTransferSchema::IsoV9`]).
     #[must_use]
-    pub fn schema(mut self, schema: CreditTransferSchema) -> Self {
+    pub fn with_schema(mut self, schema: CreditTransferSchema) -> Self {
         self.schema = schema;
         self
     }
 
     /// Set how text outside the SEPA character set is handled.
     #[must_use]
-    pub fn charset(mut self, policy: CharsetPolicy) -> Self {
+    pub fn with_charset(mut self, policy: CharsetPolicy) -> Self {
         self.charset = policy;
         self
     }
@@ -1082,8 +1147,35 @@ impl Pain001Builder {
 
     /// The schema version this message will be emitted against.
     #[must_use]
-    pub const fn schema_version(&self) -> CreditTransferSchema {
+    pub const fn schema(&self) -> CreditTransferSchema {
         self.schema
+    }
+
+    /// The initiating party (`InitgPty/Nm`), as set.
+    #[must_use]
+    pub fn initiating_party(&self) -> &str {
+        &self.initiating_party
+    }
+
+    /// The character-set policy applied when building.
+    #[must_use]
+    pub const fn charset(&self) -> CharsetPolicy {
+        self.charset
+    }
+
+    /// The payment groups, in the order they will be emitted as `PmtInf`.
+    #[must_use]
+    pub fn groups(&self) -> &[CreditTransferGroup] {
+        &self.groups
+    }
+
+    /// The `PmtInfId` group `index` will carry: the one set on the group, or
+    /// the one derived from the message id. `None` if there is no such group.
+    ///
+    /// pain.002 and camt.029 quote this value as `OrgnlPmtInfId`.
+    #[must_use]
+    pub fn effective_payment_info_id(&self, index: usize) -> Option<String> {
+        (index < self.groups.len()).then(|| self.pmt_inf_id(index))
     }
 
     /// The `GrpHdr/CreDtTm` this message will carry, exactly as supplied.
@@ -1118,7 +1210,7 @@ impl Pain001Builder {
     }
 
     /// The effective `PmtInfId` for group `index`.
-    fn payment_info_id(&self, index: usize) -> String {
+    fn pmt_inf_id(&self, index: usize) -> String {
         if let Some(id) = self
             .groups
             .get(index)
@@ -1277,7 +1369,7 @@ impl Pain001Builder {
         // `PmtInfId` is what a bank echoes back in pain.002 and in a camt
         // `Btch` block, so two groups sharing one make the booking
         // unattributable — and duplicate detection may drop the second.
-        let id = self.payment_info_id(i);
+        let id = self.pmt_inf_id(i);
         check_id("PmtInf/PmtInfId", &id).at(at)?;
         if !seen_ids.insert(id.clone()) {
             return Err(BuildError::group(
@@ -1460,7 +1552,7 @@ impl Pain001Builder {
         w.write_str("</Nm></InitgPty>\n    </GrpHdr>\n")?;
 
         for (i, g) in self.groups.iter().enumerate() {
-            self.write_group(w, g, &self.payment_info_id(i))?;
+            self.write_group(w, g, &self.pmt_inf_id(i))?;
         }
 
         w.write_str("  </CstmrCdtTrfInitn>\n</Document>")
@@ -1724,7 +1816,7 @@ mod tests {
         // detection may drop the second outright.
         let g = |id: &str| {
             CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                .payment_info_id(id)
+                .with_payment_info_id(id)
                 .add_entry(entry(100))
         };
         let err = Pain001Builder::new("Acme", "CT-DUP", "2026-07-15T09:00:00".parse().unwrap())
@@ -1784,10 +1876,10 @@ mod tests {
     #[test]
     fn legacy_dk_schema_emits_a_bare_date_and_bic() {
         let xml = Pain001Builder::new("Test", "CT-DK", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(CreditTransferSchema::DkV2_7)
+            .with_schema(CreditTransferSchema::DkV2_7)
             .add_group(
                 CreditTransferGroup::new("Test", &de_iban(), d("2026-07-20"))
-                    .debtor_bic("COBADEFF".parse().unwrap())
+                    .with_debtor_bic("COBADEFF".parse().unwrap())
                     .add_entry(entry(5_000).with_bic("ABNANL2A".parse().unwrap())),
             )
             .build()
@@ -1811,7 +1903,7 @@ mod tests {
         let xml = Pain001Builder::new("Acme", "CT-INST", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                    .kind(CreditTransferKind::Instant)
+                    .with_kind(CreditTransferKind::Instant)
                     .add_entry(entry(5_000)),
             )
             .build()
@@ -1832,12 +1924,12 @@ mod tests {
             )
             .add_group(
                 CreditTransferGroup::new("Acme GmbH", &de_iban(), d("2026-07-20"))
-                    .debtor_address(
+                    .with_debtor_address(
                         crate::PostalAddress::new("Berlin", "DE")
                             .unwrap()
-                            .street("Unter den Linden")
-                            .building_number("77")
-                            .post_code("10117"),
+                            .with_street("Unter den Linden")
+                            .with_building_number("77")
+                            .with_post_code("10117"),
                     )
                     .add_entry(entry(12_000).with_creditor_address(
                         crate::PostalAddress::new("Amsterdam", "NL").unwrap(),
@@ -1862,10 +1954,10 @@ mod tests {
         // pain.001.003.03's PostalAddressSEPA holds only Ctry and two AdrLines,
         // so a town and a street have nowhere to go.
         let err = Pain001Builder::new("Acme", "CT-DK-ADR", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(CreditTransferSchema::DkV2_7)
+            .with_schema(CreditTransferSchema::DkV2_7)
             .add_group(
                 CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                    .debtor_address(crate::PostalAddress::new("Berlin", "DE").unwrap())
+                    .with_debtor_address(crate::PostalAddress::new("Berlin", "DE").unwrap())
                     .add_entry(entry(100)),
             )
             .build()
@@ -1890,7 +1982,7 @@ mod tests {
                         entry(100).with_creditor_address(
                             crate::PostalAddress::new("Berlin", "DE")
                                 .unwrap()
-                                .post_code("1".repeat(17)),
+                                .with_post_code("1".repeat(17)),
                         ),
                     ),
             )
@@ -1912,8 +2004,8 @@ mod tests {
         let xml = Pain001Builder::new("Acme", "CT-OPT", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                    .batch_booking(true)
-                    .category_purpose(CategoryPurpose::Sala)
+                    .with_batch_booking(true)
+                    .with_category_purpose(CategoryPurpose::Sala)
                     .add_entry(entry(100)),
             )
             .build()
@@ -1933,7 +2025,7 @@ mod tests {
         let b = Pain001Builder::new("Acme", "CT-ULT", "2026-07-15T09:00:00".parse().unwrap())
             .add_group(
                 CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                    .ultimate_debtor(Party::new("Gruppe"))
+                    .with_ultimate_debtor(Party::new("Gruppe"))
                     .add_entry(entry(100).with_ultimate_debtor(Party::new("Transaktion"))),
             );
         assert_eq!(
@@ -2023,10 +2115,10 @@ mod tests {
     #[test]
     fn the_epc_legacy_schema_emits_a_bare_date_and_the_pre_2019_bic_element() {
         let xml = Pain001Builder::new("Acme", "CT-V3", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(CreditTransferSchema::IsoV3)
+            .with_schema(CreditTransferSchema::IsoV3)
             .add_group(
                 CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                    .debtor_bic("COBADEFF".parse().unwrap())
+                    .with_debtor_bic("COBADEFF".parse().unwrap())
                     .add_entry(entry(5_000).with_bic("ABNANL2A".parse().unwrap())),
             )
             .build()
@@ -2042,10 +2134,10 @@ mod tests {
         // The DK schema has no LclInstrm element, so SCT Inst cannot be
         // expressed there; a typed error beats a file that fails its own XSD.
         let err = Pain001Builder::new("Acme", "CT-DK-INST", "2026-07-15T09:00:00".parse().unwrap())
-            .schema(CreditTransferSchema::DkV2_7)
+            .with_schema(CreditTransferSchema::DkV2_7)
             .add_group(
                 CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                    .kind(CreditTransferKind::Instant)
+                    .with_kind(CreditTransferKind::Instant)
                     .add_entry(entry(5_000)),
             )
             .build()
@@ -2063,10 +2155,10 @@ mod tests {
         for schema in [CreditTransferSchema::IsoV9, CreditTransferSchema::IsoV3] {
             let xml =
                 Pain001Builder::new("Acme", "CT-INST", "2026-07-15T09:00:00".parse().unwrap())
-                    .schema(schema)
+                    .with_schema(schema)
                     .add_group(
                         CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                            .kind(CreditTransferKind::Instant)
+                            .with_kind(CreditTransferKind::Instant)
                             .add_entry(entry(5_000)),
                     )
                     .build()
@@ -2125,7 +2217,7 @@ mod tests {
     fn strict_charset_policy_rejects_umlauts() {
         assert!(matches!(
             one_group("Müller GmbH")
-                .charset(CharsetPolicy::Strict)
+                .with_charset(CharsetPolicy::Strict)
                 .build()
                 .unwrap_err()
                 .kind,
@@ -2162,7 +2254,7 @@ mod tests {
         )
         .add_group(
             CreditTransferGroup::new("Acme GmbH", &de_iban(), d("2026-07-20"))
-                .kind(CreditTransferKind::OneLegOutInstant)
+                .with_kind(CreditTransferKind::OneLegOutInstant)
                 .add_entry(entry(12_000)),
         )
         .build()
@@ -2192,8 +2284,8 @@ mod tests {
         )
         .add_group(
             CreditTransferGroup::new("Acme GmbH", &de_iban(), d("2026-07-20"))
-                .kind(CreditTransferKind::OneLegOutInstant)
-                .charge_bearer(ChargeBearer::Cred)
+                .with_kind(CreditTransferKind::OneLegOutInstant)
+                .with_charge_bearer(ChargeBearer::Cred)
                 .add_entry(
                     entry(12_000)
                         .with_currency("USD".parse().unwrap())
@@ -2220,7 +2312,7 @@ mod tests {
             let xml = Pain001Builder::new("Acme", "CT-1", "2026-07-15T09:00:00".parse().unwrap())
                 .add_group(
                     CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                        .kind(kind)
+                        .with_kind(kind)
                         .add_entry(entry(12_000)),
                 )
                 .build()
@@ -2238,7 +2330,8 @@ mod tests {
     /// Each cross-scheme combination is refused, and refused by name.
     #[test]
     fn a_rule_from_the_wrong_scheme_is_rejected_rather_than_emitted() {
-        let group = |kind| CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20")).kind(kind);
+        let group =
+            |kind| CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20")).with_kind(kind);
         let build = |g: CreditTransferGroup| {
             Pain001Builder::new("Acme", "CT-X", "2026-07-15T09:00:00".parse().unwrap())
                 .add_group(g)
@@ -2249,7 +2342,7 @@ mod tests {
         assert_eq!(
             build(
                 group(CreditTransferKind::OneLegOutInstant)
-                    .charge_bearer(ChargeBearer::Slev)
+                    .with_charge_bearer(ChargeBearer::Slev)
                     .add_entry(entry(100))
             )
             .unwrap_err()
@@ -2263,7 +2356,7 @@ mod tests {
         assert_eq!(
             build(
                 group(CreditTransferKind::Standard)
-                    .charge_bearer(ChargeBearer::Shar)
+                    .with_charge_bearer(ChargeBearer::Shar)
                     .add_entry(entry(100))
             )
             .unwrap_err()
@@ -2313,10 +2406,10 @@ mod tests {
     fn oct_inst_needs_the_2019_message_version() {
         for schema in [CreditTransferSchema::IsoV3, CreditTransferSchema::DkV2_7] {
             let err = Pain001Builder::new("Acme", "CT-OCT", "2026-07-15T09:00:00".parse().unwrap())
-                .schema(schema)
+                .with_schema(schema)
                 .add_group(
                     CreditTransferGroup::new("Acme", &de_iban(), d("2026-07-20"))
-                        .kind(CreditTransferKind::OneLegOutInstant)
+                        .with_kind(CreditTransferKind::OneLegOutInstant)
                         .add_entry(entry(100)),
                 )
                 .build()
@@ -2337,7 +2430,7 @@ mod tests {
             Pain001Builder::new("Acme", "CT-T", "2026-07-15T09:00:00".parse().unwrap())
                 .add_group(
                     CreditTransferGroup::new("Acme", &de_iban(), at)
-                        .kind(kind)
+                        .with_kind(kind)
                         .add_entry(entry(100)),
                 )
                 .build()
@@ -2376,5 +2469,58 @@ mod tests {
             "i64::MAX is a 19-digit CtrlSum — one past what the schema allows, \
              which is why the bound cannot be the integer type's"
         );
+    }
+
+    #[test]
+    fn read_back_every_group_setting() {
+        let bic = crate::validate_bic("COBADEFFXXX").unwrap();
+        let address = PostalAddress::new("Berlin", "DE").unwrap();
+        let g = CreditTransferGroup::new("Acme GmbH", &de_iban(), d("2026-07-20"))
+            .with_payment_info_id("PMT-1")
+            .with_debtor_bic(bic.clone())
+            .with_debtor_address(address.clone())
+            .with_kind(CreditTransferKind::Instant)
+            .with_charge_bearer(ChargeBearer::Slev)
+            .with_batch_booking(true)
+            .with_category_purpose(CategoryPurpose::Sala)
+            .with_ultimate_debtor("Acme Holding")
+            .add_entry(entry(100));
+        assert_eq!(g.payment_info_id(), Some("PMT-1"));
+        assert_eq!(g.debtor_name(), "Acme GmbH");
+        assert_eq!(g.debtor_iban(), &de_iban());
+        assert_eq!(g.debtor_bic(), Some(&bic));
+        assert_eq!(g.debtor_address(), Some(&address));
+        assert_eq!(g.execution(), ExecutionMoment::from(d("2026-07-20")));
+        assert_eq!(g.execution_date(), d("2026-07-20"));
+        assert_eq!(g.kind(), CreditTransferKind::Instant);
+        assert_eq!(g.charge_bearer(), Some(ChargeBearer::Slev));
+        assert_eq!(g.batch_booking(), Some(true));
+        assert_eq!(g.category_purpose(), Some(&CategoryPurpose::Sala));
+        assert_eq!(g.ultimate_debtor(), Some(&Party::from("Acme Holding")));
+        assert_eq!(g.entries().len(), 1);
+
+        let unset = CreditTransferGroup::new("X", &de_iban(), d("2026-07-20"));
+        assert_eq!(
+            (unset.payment_info_id(), unset.charge_bearer()),
+            (None, None)
+        );
+
+        let msg = Pain001Builder::new("Init", "CT-9", "2026-07-15T09:00:00".parse().unwrap())
+            .with_schema(CreditTransferSchema::IsoV9)
+            .with_charset(CharsetPolicy::Strict)
+            .add_group(g)
+            .add_group(unset.add_entry(entry(200)));
+        assert_eq!(msg.initiating_party(), "Init");
+        assert_eq!(msg.schema(), CreditTransferSchema::IsoV9);
+        assert_eq!(msg.charset(), CharsetPolicy::Strict);
+        assert_eq!(msg.groups().len(), 2);
+        assert_eq!(msg.effective_payment_info_id(0).as_deref(), Some("PMT-1"));
+        let derived = msg.effective_payment_info_id(1).unwrap();
+        assert!(
+            msg.build()
+                .unwrap()
+                .contains(&format!("<PmtInfId>{derived}</PmtInfId>"))
+        );
+        assert_eq!(msg.effective_payment_info_id(2), None);
     }
 }

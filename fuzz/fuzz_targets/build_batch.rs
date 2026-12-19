@@ -25,14 +25,14 @@ fuzz_target!(|data: (&str, &str, i64, u8)| {
         .unwrap_or_else(|_| {
             sepa::PostalAddress::new("Berlin", "DE").expect("a literal address is valid")
         })
-        .street(text)
-        .line(text);
+        .with_street(text)
+        .add_line(text);
 
     let sct = sepa::Pain001Builder::new(text, id, "2026-07-15T09:00:00".parse().unwrap())
-        .schema(CreditTransferSchema::ALL[pick])
+        .with_schema(CreditTransferSchema::ALL[pick])
         .add_group(
             sepa::CreditTransferGroup::new(text, &iban, date)
-                .payment_info_id(id)
+                .with_payment_info_id(id)
                 .add_entry(
                     sepa::CreditTransferEntry::new(text, iban.clone(), amount, id)
                         // The proprietary branch is the one whose `Issr` is
@@ -54,11 +54,11 @@ fuzz_target!(|data: (&str, &str, i64, u8)| {
 
     if let Ok(ci) = sepa::validate_creditor_id("DE98ZZZ09999999999") {
         let sdd = sepa::Pain008Builder::new(text, id, "2026-07-15T09:00:00".parse().unwrap())
-            .schema(DirectDebitSchema::ALL[pick])
+            .with_schema(DirectDebitSchema::ALL[pick])
             .add_group(
                 sepa::DirectDebitGroup::new(text, &iban, &ci, date)
-                    .payment_info_id(id)
-                    .creditor_address(address.clone())
+                    .with_payment_info_id(id)
+                    .with_creditor_address(address.clone())
                     .add_entry(
                         sepa::DirectDebitEntry::new(id, date, text, iban.clone(), amount, id)
                             .with_description(text)
@@ -104,12 +104,12 @@ fuzz_target!(|data: (&str, &str, i64, u8)| {
             bank,
             sepa::OriginalMessage::from_direct_debit(&sdd),
         )
-        .case_id(id)
+        .with_case_id(id)
         .add_group(
             sepa::CancellationGroup::new(id).add_entry(
                 sepa::CancellationEntry::new(id, text.parse().unwrap_or(sepa::CancellationReason::Cust))
-                    .original_amount(amount)
-                    .additional_info(text),
+                    .with_original_amount(amount)
+                    .with_additional_info(text),
             ),
         );
         let _ = recall.total_ct();

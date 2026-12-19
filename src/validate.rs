@@ -22,14 +22,14 @@
 //! - **Dates** are [`IsoDate`] values, so a malformed `ReqdColltnDt` cannot
 //!   reach a builder in the first place.
 //! - **Unstructured addresses** are not representable: [`PostalAddress`]
-//!   requires town/country for library scope. Current EPC guidance still permits
-//!   unstructured addresses without a new cutoff.
+//!   requires town/country (library scope; EPC153-22 still permits unstructured
+//!   addresses).
 //!
 //! [`IsoDate`]: crate::IsoDate
 //! [`PostalAddress`]: crate::PostalAddress
 //!
 //! The amount ceiling is uniform across SCT, SCT Inst, SDD Core and SDD B2B.
-//! SCT Inst has no separate scheme cap since 5 October 2025 (2025 SCT Inst
+//! SCT Inst has no separate scheme cap (2025 SCT Inst
 //! Rulebook, following Art 5a(6) of the amended SEPA Regulation), so none is
 //! enforced here — a lower ceiling is a PSP or user policy limit, not a scheme
 //! rule.

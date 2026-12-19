@@ -1,9 +1,11 @@
 +++
-title = "IBAN, BIC & identifiers"
+title = "IBAN, BIC & Creditor ID validation"
 description = "Validate IBANs, BICs, SEPA Creditor Identifiers and ISO 11649 RF references in Rust — structure and check digits, not just mod-97."
 weight = 2
 +++
 
+`sepa` validates IBANs (ISO 13616 mod-97 plus national BBAN structure), BICs
+(ISO 9362:2022), SEPA Creditor Identifiers and ISO 11649 RF references.
 Constructors, string parsing and serde restoration run the same checks.
 Validity covers format and checksum rules, not allocation, account existence or
 reachability.
@@ -243,9 +245,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Identifiers shorter than twelve characters are masked entirely. Every record
 holding an `Iban` or `AccountId` inherits the masking, and errors never carry
 the values that caused them. Names, postal addresses, remittance text and
-mandate references are not masked — redacting them would make `Debug` useless
-for debugging — so redact those in your logging layer if logs leave the trust
-boundary your payment data lives in.
+mandate references are not masked; redact those in your logging layer if logs
+leave your payment data's trust boundary.
 
 ## Where they come from
 
