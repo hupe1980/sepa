@@ -503,8 +503,8 @@ mod tests {
 
     #[test]
     fn a_town_and_a_country_are_required_at_construction() {
-        // The Nov 2026 rule, expressed as a type: an unstructured address is
-        // not something this crate can be asked to emit.
+        // An unstructured address is not something this crate can be asked
+        // to emit.
         assert_eq!(PostalAddress::new("", "DE"), Err(AddressError::EmptyTown));
         assert_eq!(
             PostalAddress::new("   ", "DE"),
