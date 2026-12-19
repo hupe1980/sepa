@@ -66,7 +66,7 @@
 //! assert_eq!(doc.resolved_case_id.as_deref(), Some("CXL-1"));
 //! assert!(doc.is_accepted());
 //! let tx = &doc.groups[0].payment_infos[0].transactions[0];
-//! assert_eq!(tx.original_end_to_end_id.as_deref(), Some("E2E-1"));
+//! assert_eq!(tx.refs.end_to_end_id.as_deref(), Some("E2E-1"));
 //! assert_eq!(tx.status, Some(CancellationStatus::Accepted));
 //! # Ok::<(), sepa::Camt029ParseError>(())
 //! ```
@@ -355,14 +355,18 @@ pub struct CancellationCount {
 pub struct TransactionCancellationStatus {
     /// `CxlStsId` — the bank's identifier for this status.
     pub cancellation_status_id: Option<String>,
-    /// `OrgnlEndToEndId` — the reference of the transaction that was recalled.
+    /// The references naming the recalled transaction: `OrgnlInstrId`,
+    /// `OrgnlEndToEndId`, `OrgnlTxId`, `OrgnlClrSysRef`,
+    /// `OrgnlGrpInf/OrgnlMsgId` and `OrgnlTxRef/MndtRltdInf/MndtId`, under the
+    /// names every other reader uses (see [`crate::reconcile`]).
     ///
-    /// This is the key you match the answer back to your own row with. `None`
-    /// is a real answer and not an error, but it is one to escalate rather than
-    /// default: the schema types it `0..1`.
-    pub original_end_to_end_id: Option<String>,
-    /// `OrgnlInstrId` — the alternative key, where the bank echoes that instead.
-    pub original_instruction_id: Option<String>,
+    /// These are the keys you match the answer back to your own row with.
+    /// Each is `0..1`: an empty set is a real answer and not an error, but it
+    /// is one to escalate rather than default.
+    pub refs: crate::TransactionRefs,
+    /// `OrgnlTxRef/RmtInf` — the recalled payment's remittance information,
+    /// when the bank copied it back.
+    pub remittance: crate::Remittance,
     /// `TxCxlSts` — accepted, rejected or pending.
     pub status: Option<CancellationStatus>,
     /// `CxlStsRsnInf/Rsn` — why, when the answer is no.
@@ -1018,10 +1022,21 @@ fn parse_transaction(tx: &Node) -> TransactionCancellationStatus {
             .or_else(|| orig_ref.and_then(|r| r.text_of(tag.trim_start_matches("Orgnl"))))
             .map(str::to_owned)
     };
+    let text = |tag: &str| tx.text_of(tag).map(str::to_owned);
     TransactionCancellationStatus {
-        cancellation_status_id: tx.text_of("CxlStsId").map(str::to_owned),
-        original_end_to_end_id: tx.text_of("OrgnlEndToEndId").map(str::to_owned),
-        original_instruction_id: tx.text_of("OrgnlInstrId").map(str::to_owned),
+        cancellation_status_id: text("CxlStsId"),
+        refs: crate::TransactionRefs {
+            message_id: tx
+                .text_at(&["OrgnlGrpInf", "OrgnlMsgId"])
+                .map(str::to_owned),
+            instruction_id: text("OrgnlInstrId"),
+            end_to_end_id: text("OrgnlEndToEndId"),
+            transaction_id: text("OrgnlTxId"),
+            clearing_system_ref: text("OrgnlClrSysRef"),
+            mandate_id: crate::TransactionRefs::original_mandate_id(orig_ref),
+            ..crate::TransactionRefs::default()
+        },
+        remittance: crate::Remittance::parse(orig_ref.and_then(|r| r.child("RmtInf"))),
         status: tx.text_of("TxCxlSts").map(CancellationStatus::from_code),
         reason_codes,
         additional_info,
@@ -1109,6 +1124,47 @@ mod tests {
 </Document>"#;
 
     #[test]
+    fn interbank_shaped_transactions_expose_the_shared_references() {
+        // `PaymentTransaction67` (transactions directly under `CxlDtls`)
+        // carries the interbank keys and may mirror `OrgnlTxRef`.
+        let xml = r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.029.001.06">
+  <RsltnOfInvstgtn>
+    <Assgnmt><Id>RES-3</Id>
+      <Assgnr><Agt><FinInstnId><BICFI>COBADEFFXXX</BICFI></FinInstnId></Agt></Assgnr>
+      <Assgne><Pty><Nm>Stadtwerke GmbH</Nm></Pty></Assgne>
+      <CreDtTm>2026-07-15T14:02:00</CreDtTm></Assgnmt>
+    <Sts><Conf>CNCL</Conf></Sts>
+    <CxlDtls>
+      <TxInfAndSts>
+        <CxlStsId>CS-9</CxlStsId>
+        <OrgnlGrpInf><OrgnlMsgId>DD-9</OrgnlMsgId><OrgnlMsgNmId>pain.008.001.08</OrgnlMsgNmId></OrgnlGrpInf>
+        <OrgnlInstrId>INS-9</OrgnlInstrId>
+        <OrgnlEndToEndId>E2E-9</OrgnlEndToEndId>
+        <OrgnlTxId>TX-9</OrgnlTxId>
+        <OrgnlClrSysRef>CSR-9</OrgnlClrSysRef>
+        <TxCxlSts>ACCR</TxCxlSts>
+        <OrgnlTxRef>
+          <MndtRltdInf><MndtId>MND-9</MndtId></MndtRltdInf>
+          <RmtInf><Ustrd>Invoice 9</Ustrd></RmtInf>
+        </OrgnlTxRef>
+      </TxInfAndSts>
+    </CxlDtls>
+  </RsltnOfInvstgtn>
+</Document>"#;
+        let doc = parse_camt029(xml).unwrap();
+        let tx = doc.transactions().next().expect("one transaction");
+        let refs = &tx.refs;
+        assert_eq!(refs.message_id.as_deref(), Some("DD-9"));
+        assert_eq!(refs.instruction_id.as_deref(), Some("INS-9"));
+        assert_eq!(refs.end_to_end_id.as_deref(), Some("E2E-9"));
+        assert_eq!(refs.transaction_id.as_deref(), Some("TX-9"));
+        assert_eq!(refs.clearing_system_ref.as_deref(), Some("CSR-9"));
+        assert_eq!(refs.mandate_id.as_deref(), Some("MND-9"));
+        assert_eq!(refs.uetr, None);
+        assert_eq!(tx.remittance.text().as_deref(), Some("Invoice 9"));
+    }
+
+    #[test]
     fn an_accepted_recall_reads_back_the_keys_it_was_sent_with() {
         let doc = parse_camt029(ACCEPTED).unwrap();
         assert_eq!(doc.assignment_id, "RES-1");
@@ -1136,7 +1192,7 @@ mod tests {
         assert_eq!(p.status_counts[0].control_sum_ct, Some(7_500));
 
         let t = &p.transactions[0];
-        assert_eq!(t.original_end_to_end_id.as_deref(), Some("E2E-1"));
+        assert_eq!(t.refs.end_to_end_id.as_deref(), Some("E2E-1"));
         assert_eq!(t.status, Some(CancellationStatus::Accepted));
         assert_eq!(t.original_amount_ct, Some(7_500));
         assert_eq!(t.original_currency.as_deref(), Some("EUR"));
@@ -1248,7 +1304,7 @@ mod tests {
         let doc = parse_camt029(xml).unwrap();
         let refs: Vec<_> = doc
             .transactions()
-            .filter_map(|t| t.original_end_to_end_id.as_deref())
+            .filter_map(|t| t.refs.end_to_end_id.as_deref())
             .collect();
         assert_eq!(refs, ["E2E-1", "E2E-2"]);
         assert_eq!(doc.outcome, Some(ResolutionOutcome::PartiallyCancelled));

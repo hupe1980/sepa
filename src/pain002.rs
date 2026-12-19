@@ -19,6 +19,56 @@
 //! and a substituted `"NOTPROVIDED"` is indistinguishable from a bank sending
 //! that string for real.
 //!
+//! ## Matching a rejection to your payment
+//!
+//! Every reference the bank echoed is in [`TransactionStatus::refs`], under
+//! the same names a camt statement line uses (see [`crate::reconcile`]):
+//! end-to-end and instruction id, `OrgnlUETR`, the mandate, and the bank's own
+//! references. The original remittance, creditor identifier and requested
+//! date follow when the bank copied `OrgnlTxRef` back, which the EPC requires
+//! for a direct-debit rejection.
+//!
+//! Banks fill different subsets. A German SEPA report (DK Anlage 3) leaves
+//! `OrgnlUETR`, `AcctSvcrRef` and `ClrSysRef` unallocated. On a cross-border
+//! payment, a bank that replaced an invalid UETR answers `ACWC` and reports
+//! its **own** UETR, so matching on it surfaces a conflict rather than
+//! silently accepting the substitute:
+//!
+//! ```rust
+//! use sepa::{RefKey, RefMatch, TransactionRefs, parse_pain002};
+//!
+//! let xml = r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">
+//!   <CstmrPmtStsRpt>
+//!     <GrpHdr><MsgId>M</MsgId><CreDtTm>2026-07-14T10:00:00</CreDtTm></GrpHdr>
+//!     <OrgnlGrpInfAndSts><OrgnlMsgId>DD-1</OrgnlMsgId></OrgnlGrpInfAndSts>
+//!     <OrgnlPmtInfAndSts>
+//!       <OrgnlPmtInfId>PMT-1</OrgnlPmtInfId>
+//!       <TxInfAndSts>
+//!         <OrgnlEndToEndId>INV-7</OrgnlEndToEndId>
+//!         <TxSts>RJCT</TxSts>
+//!         <StsRsnInf><Rsn><Cd>MD01</Cd></Rsn></StsRsnInf>
+//!         <OrgnlTxRef>
+//!           <ReqdColltnDt>2026-07-20</ReqdColltnDt>
+//!           <MndtRltdInf><MndtId>MND-42</MndtId></MndtRltdInf>
+//!           <RmtInf><Ustrd>Invoice 7</Ustrd></RmtInf>
+//!         </OrgnlTxRef>
+//!       </TxInfAndSts>
+//!     </OrgnlPmtInfAndSts>
+//!   </CstmrPmtStsRpt>
+//! </Document>"#;
+//!
+//! let doc = parse_pain002(xml)?;
+//! let tx = &doc.payment_info_statuses[0].transactions[0];
+//!
+//! let mine = TransactionRefs::default()
+//!     .with(RefKey::EndToEndId, "INV-7")
+//!     .with(RefKey::MandateId, "MND-42");
+//! assert_eq!(tx.refs.matches(&mine), RefMatch::Matched(RefKey::EndToEndId));
+//! assert_eq!(tx.remittance.text().as_deref(), Some("Invoice 7"));
+//! assert_eq!(tx.original_collection_date_raw.as_deref(), Some("2026-07-20"));
+//! # Ok::<(), sepa::Pain002ParseError>(())
+//! ```
+//!
 //! ## Pain.002 message lifecycle
 //!
 //! ```text
@@ -588,16 +638,24 @@ fn party_name(reference: &Node, tag: &str) -> Option<String> {
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TransactionStatus {
-    /// Original end-to-end ID from the initiating message (`OrgnlEndToEndId`).
+    /// `StsId` — the bank's own identifier for this status report line.
+    pub status_id: Option<String>,
+    /// The references the bank echoed to name the original transaction:
+    /// `OrgnlInstrId`, `OrgnlEndToEndId`, `OrgnlUETR` (`.001.10`),
+    /// `OrgnlGrpInf/OrgnlMsgId`, `OrgnlTxRef/MndtRltdInf/MndtId`, and the
+    /// bank's `AcctSvcrRef` and `ClrSysRef`.
     ///
-    /// Optional in every pain.002 version, so `None` is a real answer and not
-    /// an error — but it is also the key you match a rejection back to your own
-    /// transaction with, so a `None` here needs escalating rather than
-    /// defaulting. See [`original_instruction_id`](Self::original_instruction_id)
-    /// for the alternative key some banks echo instead.
-    pub original_end_to_end_id: Option<String>,
-    /// Original `InstrId` from the initiating message (`OrgnlInstrId`).
-    pub original_instruction_id: Option<String>,
+    /// Each is `0..1` in every version, so absence is a real answer and not an
+    /// error. But they are what a rejection is matched back to your own
+    /// transaction with: a status with no key at all needs escalating rather
+    /// than defaulting. Match with
+    /// [`TransactionRefs::matches`](crate::TransactionRefs::matches); the
+    /// [`reconcile`](crate::reconcile) module lists which bank fills what.
+    ///
+    /// The payment-information id stays on
+    /// [`PaymentInfoStatus::original_payment_info_id`]: it is reported for the
+    /// block, not for this transaction.
+    pub refs: crate::TransactionRefs,
     /// Transaction-level status code (`TxSts`), when the bank reported one.
     pub status: Option<PaymentStatus>,
     /// Reason codes explaining a rejection (`StsRsnInf/Rsn/Cd`).
@@ -628,6 +686,19 @@ pub struct TransactionStatus {
     pub original_equivalent_amount: Option<crate::camt::ReportedAmount>,
     /// `EqvtAmt/CcyOfTrf`, not a substitute for the amount's own currency.
     pub original_transfer_currency: Option<String>,
+    /// `OrgnlTxRef/RmtInf` — the remittance information the original
+    /// payment carried, when the bank copied it back.
+    pub remittance: crate::Remittance,
+    /// `OrgnlTxRef/CdtrSchmeId/Id/PrvtId/Othr/Id` — the SEPA creditor
+    /// identifier of a direct debit, exactly as reported.
+    pub original_creditor_id: Option<String>,
+    /// `OrgnlTxRef/ReqdExctnDt` exactly as reported (credit transfers).
+    ///
+    /// A date in `.001.03`, a `Dt`/`DtTm` choice in `.001.10`; read
+    /// [`original_execution_date`](Self::original_execution_date) for the day.
+    pub original_execution_date_raw: Option<String>,
+    /// `OrgnlTxRef/ReqdColltnDt` exactly as reported (direct debits).
+    pub original_collection_date_raw: Option<String>,
     /// Original debtor name, if echoed back.
     pub original_debtor_name: Option<String>,
     /// Original debtor IBAN, if echoed back — exactly as reported; `Debug` masks it.
@@ -681,6 +752,19 @@ impl TransactionStatus {
     #[must_use]
     pub fn is_rejected(&self) -> bool {
         self.status.as_ref().is_some_and(PaymentStatus::is_rejected)
+    }
+
+    /// The original requested execution date, when reported and readable
+    /// (the date part of a date-time).
+    #[must_use]
+    pub fn original_execution_date(&self) -> Option<crate::IsoDate> {
+        crate::IsoDate::parse_date_part(self.original_execution_date_raw.as_deref()?).ok()
+    }
+
+    /// The original requested collection date, when reported and readable.
+    #[must_use]
+    pub fn original_collection_date(&self) -> Option<crate::IsoDate> {
+        crate::IsoDate::parse_date_part(self.original_collection_date_raw.as_deref()?).ok()
     }
 }
 
@@ -1128,17 +1212,28 @@ fn parse_payment_info_status(block: &Node) -> PaymentInfoStatus {
 }
 
 fn parse_transaction_status(tx: &Node) -> TransactionStatus {
-    // Both are `0..1` in the schema, so absence is `None`. A stand-in such as
-    // `"NOTPROVIDED"` or `Other("UNKNOWN")` would be indistinguishable from a
-    // bank genuinely sending that value, and the reference is what a
+    // Every key is `0..1` in the schema, so absence is `None`. A stand-in such
+    // as `"NOTPROVIDED"` or `Other("UNKNOWN")` would be indistinguishable from
+    // a bank genuinely sending that value, and the references are what a
     // rejection is matched back to a transaction with.
-    let original_end_to_end_id = tx.text_of("OrgnlEndToEndId").map(str::to_owned);
-    let original_instruction_id = tx.text_of("OrgnlInstrId").map(str::to_owned);
+    let text = |tag: &str| tx.text_of(tag).map(str::to_owned);
+    let orig_tx_ref = tx.child("OrgnlTxRef");
+    let refs = crate::TransactionRefs {
+        message_id: tx
+            .text_at(&["OrgnlGrpInf", "OrgnlMsgId"])
+            .map(str::to_owned),
+        payment_info_id: None,
+        instruction_id: text("OrgnlInstrId"),
+        end_to_end_id: text("OrgnlEndToEndId"),
+        uetr: text("OrgnlUETR"),
+        transaction_id: None,
+        mandate_id: crate::TransactionRefs::original_mandate_id(orig_tx_ref),
+        account_servicer_ref: text("AcctSvcrRef"),
+        clearing_system_ref: text("ClrSysRef"),
+    };
     let status = tx.text_of("TxSts").map(PaymentStatus::from_code);
 
     let (reason_codes, additional_info) = parse_status_reasons(tx);
-
-    let orig_tx_ref = tx.child("OrgnlTxRef");
     let canonical_parent = orig_tx_ref
         .and_then(|reference| reference.child("Amt"))
         .filter(|parent| parent.child("InstdAmt").is_some());
@@ -1167,8 +1262,8 @@ fn parse_transaction_status(tx: &Node) -> TransactionStatus {
     let (original_creditor_name, original_creditor_iban) = party(["Cdtr", "CdtrAcct"]);
 
     TransactionStatus {
-        original_end_to_end_id,
-        original_instruction_id,
+        status_id: text("StsId"),
+        refs,
         status,
         reason_codes,
         additional_info,
@@ -1193,6 +1288,16 @@ fn parse_transaction_status(tx: &Node) -> TransactionStatus {
         original_transfer_currency: equivalent
             .and_then(|node| node.raw_text_of("CcyOfTrf"))
             .map(str::to_owned),
+        remittance: crate::Remittance::parse(orig_tx_ref.and_then(|r| r.child("RmtInf"))),
+        original_creditor_id: orig_tx_ref
+            .and_then(|r| r.text_at(&["CdtrSchmeId", "Id", "PrvtId", "Othr", "Id"]))
+            .map(str::to_owned),
+        original_execution_date_raw: crate::reconcile::date_choice_text(
+            orig_tx_ref.and_then(|r| r.child("ReqdExctnDt")),
+        ),
+        original_collection_date_raw: crate::reconcile::date_choice_text(
+            orig_tx_ref.and_then(|r| r.child("ReqdColltnDt")),
+        ),
         original_debtor_name,
         original_debtor_iban,
         original_creditor_name,
@@ -1421,7 +1526,7 @@ mod tests {
         assert_eq!(rejected.len(), 2);
 
         let tx1 = &rejected[0];
-        assert_eq!(tx1.original_end_to_end_id.as_deref(), Some("E2E-001"));
+        assert_eq!(tx1.refs.end_to_end_id.as_deref(), Some("E2E-001"));
         assert_eq!(tx1.reason_codes, vec![ReasonCode::Ac04]);
         assert_eq!(tx1.original_amount_ct, Some(8888));
         assert_eq!(
@@ -1436,6 +1541,152 @@ mod tests {
         let tx2 = &rejected[1];
         assert_eq!(tx2.reason_codes, vec![ReasonCode::Ds02]);
         assert_eq!(tx2.additional_info, ["Customer order to stop"]);
+    }
+
+    fn report_with_transaction(namespace: &str, transaction: &str) -> String {
+        format!(
+            r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:{namespace}">
+  <CstmrPmtStsRpt>
+    <GrpHdr><MsgId>M</MsgId><CreDtTm>2026-07-14T10:00:00</CreDtTm></GrpHdr>
+    <OrgnlGrpInfAndSts>
+      <OrgnlMsgId>CT-1</OrgnlMsgId><OrgnlMsgNmId>pain.001.001.09</OrgnlMsgNmId>
+    </OrgnlGrpInfAndSts>
+    <OrgnlPmtInfAndSts>
+      <OrgnlPmtInfId>PMT-1</OrgnlPmtInfId>
+      <TxInfAndSts>{transaction}</TxInfAndSts>
+    </OrgnlPmtInfAndSts>
+  </CstmrPmtStsRpt>
+</Document>"#
+        )
+    }
+
+    #[test]
+    fn orgnl_uetr_distinguishes_otherwise_identical_reports() {
+        // GitHub issue #1: two reports that differ only in `OrgnlUETR` name
+        // different payments, so they must not parse to the same result.
+        let report = |uetr: &str| {
+            let xml = report_with_transaction(
+                "pain.002.001.10",
+                &format!(
+                    "<OrgnlEndToEndId>E2E-1</OrgnlEndToEndId><OrgnlUETR>{uetr}</OrgnlUETR>\
+                     <TxSts>RJCT</TxSts><StsRsnInf><Rsn><Cd>AC04</Cd></Rsn></StsRsnInf>"
+                ),
+            );
+            parse_pain002(&xml).unwrap().payment_info_statuses[0].transactions[0]
+                .refs
+                .clone()
+        };
+        let first = report("8a562c67-ca16-48ba-b074-65581be6f001");
+        let second = report("0d9f2a4e-7c3b-4d1a-9e8f-123456789abc");
+        assert_eq!(
+            first.uetr.as_deref(),
+            Some("8a562c67-ca16-48ba-b074-65581be6f001")
+        );
+        assert_ne!(first, second);
+        assert_eq!(
+            first.matches(&second),
+            crate::RefMatch::Conflict(crate::RefKey::Uetr)
+        );
+    }
+
+    #[test]
+    fn every_transaction_reference_is_read_from_its_own_element() {
+        let v10 = report_with_transaction(
+            "pain.002.001.10",
+            "<StsId>STS-1</StsId>\
+             <OrgnlGrpInf><OrgnlMsgId>CT-1</OrgnlMsgId><OrgnlMsgNmId>pain.008.001.08</OrgnlMsgNmId></OrgnlGrpInf>\
+             <OrgnlInstrId>INSTR-1</OrgnlInstrId><OrgnlEndToEndId>E2E-1</OrgnlEndToEndId>\
+             <OrgnlUETR>8a562c67-ca16-48ba-b074-65581be6f001</OrgnlUETR>\
+             <TxSts>RJCT</TxSts>\
+             <AcctSvcrRef>ASR-1</AcctSvcrRef><ClrSysRef>CSR-1</ClrSysRef>\
+             <OrgnlTxRef>\
+               <ReqdColltnDt>2026-07-20</ReqdColltnDt>\
+               <ReqdExctnDt><DtTm>2026-07-21T08:00:00</DtTm></ReqdExctnDt>\
+               <CdtrSchmeId><Id><PrvtId><Othr><Id>DE98ZZZ09999999999</Id>\
+                 <SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></CdtrSchmeId>\
+               <MndtRltdInf><MndtId>MND-1</MndtId><DtOfSgntr>2026-01-02</DtOfSgntr></MndtRltdInf>\
+               <RmtInf><Ustrd>Invoice 7</Ustrd><Ustrd>July</Ustrd></RmtInf>\
+             </OrgnlTxRef>",
+        );
+        let doc = parse_pain002(&v10).unwrap();
+        let block = &doc.payment_info_statuses[0];
+        let tx = &block.transactions[0];
+        assert_eq!(tx.status_id.as_deref(), Some("STS-1"));
+        let refs = &tx.refs;
+        assert_eq!(refs.message_id.as_deref(), Some("CT-1"));
+        assert_eq!(refs.instruction_id.as_deref(), Some("INSTR-1"));
+        assert_eq!(refs.end_to_end_id.as_deref(), Some("E2E-1"));
+        assert_eq!(
+            refs.uetr.as_deref(),
+            Some("8a562c67-ca16-48ba-b074-65581be6f001")
+        );
+        assert_eq!(refs.mandate_id.as_deref(), Some("MND-1"));
+        assert_eq!(refs.account_servicer_ref.as_deref(), Some("ASR-1"));
+        assert_eq!(refs.clearing_system_ref.as_deref(), Some("CSR-1"));
+        // pain.002 defines neither at transaction level, and the block's
+        // payment-information id is not copied down.
+        assert_eq!(refs.transaction_id, None);
+        assert_eq!(refs.payment_info_id, None);
+        assert_eq!(block.original_payment_info_id.as_deref(), Some("PMT-1"));
+        assert_eq!(
+            tx.original_creditor_id.as_deref(),
+            Some("DE98ZZZ09999999999")
+        );
+        assert_eq!(
+            tx.original_collection_date_raw.as_deref(),
+            Some("2026-07-20")
+        );
+        assert_eq!(
+            tx.original_collection_date(),
+            crate::IsoDate::new(2026, 7, 20).ok()
+        );
+        assert_eq!(
+            tx.original_execution_date_raw.as_deref(),
+            Some("2026-07-21T08:00:00")
+        );
+        assert_eq!(
+            tx.original_execution_date(),
+            crate::IsoDate::new(2026, 7, 21).ok()
+        );
+        assert_eq!(tx.remittance.unstructured, ["Invoice 7", "July"]);
+
+        // `.001.03`: no `OrgnlUETR` in the schema; a plain `ReqdExctnDt`.
+        let v03 = report_with_transaction(
+            "pain.002.001.03",
+            "<OrgnlInstrId>INSTR-3</OrgnlInstrId><OrgnlEndToEndId>E2E-3</OrgnlEndToEndId>\
+             <TxSts>RJCT</TxSts>\
+             <OrgnlTxRef><ReqdExctnDt>2026-07-22</ReqdExctnDt>\
+               <RmtInf><Strd><CdtrRefInf><Tp><CdOrPrtry><Cd>SCOR</Cd></CdOrPrtry><Issr>ISO</Issr></Tp>\
+               <Ref>RF18539007547034</Ref></CdtrRefInf></Strd></RmtInf></OrgnlTxRef>",
+        );
+        let tx = &parse_pain002(&v03).unwrap().payment_info_statuses[0].transactions[0];
+        assert_eq!(tx.refs.instruction_id.as_deref(), Some("INSTR-3"));
+        assert_eq!(tx.refs.end_to_end_id.as_deref(), Some("E2E-3"));
+        assert_eq!(tx.refs.uetr, None);
+        assert_eq!(tx.status_id, None);
+        assert_eq!(
+            tx.original_execution_date(),
+            crate::IsoDate::new(2026, 7, 22).ok()
+        );
+        let reference = tx.remittance.creditor_reference().expect("structured");
+        assert_eq!(
+            reference
+                .rf()
+                .map(|rf| rf.as_str().to_owned())
+                .ok()
+                .as_deref(),
+            Some("RF18539007547034")
+        );
+
+        // Empty elements are absent, never empty strings.
+        let empty = report_with_transaction(
+            "pain.002.001.10",
+            "<StsId> </StsId><OrgnlEndToEndId></OrgnlEndToEndId><OrgnlUETR/>",
+        );
+        let tx = &parse_pain002(&empty).unwrap().payment_info_statuses[0].transactions[0];
+        assert!(tx.refs.is_empty());
+        assert_eq!(tx.status_id, None);
+        assert!(tx.remittance.is_empty());
     }
 
     #[test]
@@ -1472,8 +1723,8 @@ mod tests {
 
         // No end-to-end reference: absent, not "NOTPROVIDED". The instruction
         // id is the only key this rejection can be matched by.
-        assert_eq!(txs[0].original_end_to_end_id, None);
-        assert_eq!(txs[0].original_instruction_id.as_deref(), Some("INSTR-7"));
+        assert_eq!(txs[0].refs.end_to_end_id, None);
+        assert_eq!(txs[0].refs.instruction_id.as_deref(), Some("INSTR-7"));
         assert!(txs[0].is_rejected());
 
         // No status at all: absent, not Other("UNKNOWN"), and not a rejection.

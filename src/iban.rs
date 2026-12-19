@@ -492,7 +492,7 @@ impl std::fmt::Display for BbanCharClass {
 /// check — it accepts a letter where the registry requires a digit roughly 96
 /// times in 97.
 ///
-/// Source: SWIFT IBAN Registry release 102 (June 2026) — 89 entries.
+/// Source: SWIFT IBAN Registry release 103 (September 2026) — 89 entries.
 ///
 /// # Examples
 ///
@@ -520,7 +520,7 @@ pub fn iban_bban_format(country: &str) -> Option<&'static str> {
         "BG" => Some("aaaannnnnncccccccc"),   // 4!a4!n2!n8!c         Bulgaria
         "BH" => Some("aaaacccccccccccccc"),   // 4!a14!c              Bahrain
         "BI" => Some("nnnnnnnnnnnnnnnnnnnnnnn"), // 5!n5!n11!n2!n        Burundi
-        "BR" => Some("nnnnnnnnnnnnnnnnnnnnnnnac"), // 8!n5!n10!n1!a1!c     Brazil
+        "BR" => Some("ccccccccnnnnnnnnnnnnnnncc"), // 8!c5!n10!n1!c1!c     Brazil (r103)
         "BY" => Some("ccccnnnncccccccccccccccc"), // 4!c4!n16!c           Belarus
         "CH" => Some("nnnnncccccccccccc"),    // 5!n12!c              Switzerland
         "CR" => Some("nnnnnnnnnnnnnnnnnn"),   // 4!n14!n              Costa Rica
@@ -1208,6 +1208,13 @@ mod tests {
         // validation.
         assert_eq!(iban_country_length("LV"), Some(21));
         assert!(validate_iban("LV80BANK0000435195001").is_ok());
+    }
+
+    #[test]
+    fn brazil_accepts_an_alphanumeric_bank_code_and_account_type() {
+        // Registry release 103: `8!c5!n10!n1!c1!c`, was `8!n5!n10!n1!a1!c`.
+        assert!(validate_iban("BR15ABC1234500001000979549311").is_ok());
+        assert_eq!(iban_bban_format("BR").map(str::len), Some(25));
     }
 
     /// Real IBAN examples published in the SWIFT IBAN Registry, one per

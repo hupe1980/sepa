@@ -98,11 +98,96 @@ fn published_german_status_report_preserves_independent_facts() {
     assert_eq!(partial.status_counts[1].count, Some(1));
     assert_eq!(partial.transactions.len(), 1);
     assert_eq!(
-        partial.transactions[0].original_end_to_end_id.as_deref(),
+        partial.transactions[0].refs.end_to_end_id.as_deref(),
         Some("4656384")
     );
+    assert_eq!(partial.transactions[0].status_id.as_deref(), Some("S45623"));
     assert!(partial.transactions[0].is_rejected());
     assert_eq!(document.financial_diagnostics().len(), 0);
+}
+
+/// A direct-debit rejection shaped like the DK sample `pain.002.001.10_PSR_SDD`
+/// (structure only; values are synthetic): the bank mirrors `OrgnlTxRef`, as
+/// DK Anlage 3 §2.2.3.6 requires for `RJCT`.
+const DK_SHAPED_SDD_REJECT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">
+  <CstmrPmtStsRpt>
+    <GrpHdr>
+      <MsgId>PSR-2026-07-20-1</MsgId>
+      <CreDtTm>2026-07-20T09:30:00Z</CreDtTm>
+      <CdtrAgt><FinInstnId><BICFI>COBADEFFXXX</BICFI></FinInstnId></CdtrAgt>
+    </GrpHdr>
+    <OrgnlGrpInfAndSts>
+      <OrgnlMsgId>DD-2026-07-001</OrgnlMsgId>
+      <OrgnlMsgNmId>pain.008.001.08</OrgnlMsgNmId>
+    </OrgnlGrpInfAndSts>
+    <OrgnlPmtInfAndSts>
+      <OrgnlPmtInfId>DD-2026-07-001-A</OrgnlPmtInfId>
+      <TxInfAndSts>
+        <StsId>STS-0001</StsId>
+        <OrgnlEndToEndId>INV-2026-0042</OrgnlEndToEndId>
+        <TxSts>RJCT</TxSts>
+        <StsRsnInf>
+          <Orgtr><Id><OrgId><AnyBIC>COBADEFFXXX</AnyBIC></OrgId></Id></Orgtr>
+          <Rsn><Cd>AC01</Cd></Rsn>
+        </StsRsnInf>
+        <OrgnlTxRef>
+          <Amt><InstdAmt Ccy="EUR">49.90</InstdAmt></Amt>
+          <ReqdColltnDt>2026-07-20</ReqdColltnDt>
+          <CdtrSchmeId><Id><PrvtId><Othr>
+            <Id>DE98ZZZ09999999999</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm>
+          </Othr></PrvtId></Id></CdtrSchmeId>
+          <PmtTpInf>
+            <SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>CORE</Cd></LclInstrm><SeqTp>RCUR</SeqTp>
+          </PmtTpInf>
+          <MndtRltdInf><MndtId>MND-2026-0042</MndtId><DtOfSgntr>2026-01-15</DtOfSgntr></MndtRltdInf>
+          <RmtInf><Ustrd>Membership fee July 2026</Ustrd></RmtInf>
+          <Dbtr><Pty><Nm>Erika Mustermann</Nm></Pty></Dbtr>
+          <DbtrAcct><Id><IBAN>DE89370400440532013000</IBAN></Id></DbtrAcct>
+          <DbtrAgt><FinInstnId><BICFI>COBADEFFXXX</BICFI></FinInstnId></DbtrAgt>
+          <CdtrAgt><FinInstnId><BICFI>COBADEFFXXX</BICFI></FinInstnId></CdtrAgt>
+          <Cdtr><Pty><Nm>Sportverein Musterstadt</Nm></Pty></Cdtr>
+          <CdtrAcct><Id><IBAN>DE02120300000000202051</IBAN></Id></CdtrAcct>
+        </OrgnlTxRef>
+      </TxInfAndSts>
+    </OrgnlPmtInfAndSts>
+  </CstmrPmtStsRpt>
+</Document>"#;
+
+#[test]
+fn dk_shaped_direct_debit_rejection_exposes_every_echoed_key() {
+    let schema = manifest_dir().join("tests/xsd/pain.002.001.10.xsd");
+    if let Some(result) = xmllint(DK_SHAPED_SDD_REJECT, &schema) {
+        result.expect("fixture must satisfy the pinned schema");
+    }
+    let document = sepa::parse_pain002(DK_SHAPED_SDD_REJECT).unwrap();
+    let tx = &document.payment_info_statuses[0].transactions[0];
+    assert!(tx.is_rejected());
+    assert_eq!(tx.status_id.as_deref(), Some("STS-0001"));
+    assert_eq!(tx.refs.end_to_end_id.as_deref(), Some("INV-2026-0042"));
+    assert_eq!(tx.refs.mandate_id.as_deref(), Some("MND-2026-0042"));
+    assert_eq!(tx.refs.uetr, None, "DK leaves OrgnlUETR unallocated");
+    assert_eq!(
+        tx.original_creditor_id.as_deref(),
+        Some("DE98ZZZ09999999999")
+    );
+    assert_eq!(
+        tx.original_collection_date(),
+        sepa::IsoDate::new(2026, 7, 20).ok()
+    );
+    assert_eq!(
+        tx.remittance.text().as_deref(),
+        Some("Membership fee July 2026")
+    );
+    assert_eq!(tx.original_amount_ct, Some(4990));
+
+    let mine = sepa::TransactionRefs::default()
+        .with(sepa::RefKey::EndToEndId, "INV-2026-0042")
+        .with(sepa::RefKey::MandateId, "MND-2026-0042");
+    assert_eq!(
+        tx.refs.matches(&mine),
+        sepa::RefMatch::Matched(sepa::RefKey::EndToEndId)
+    );
 }
 
 /// Pull every `r#"..."#` literal that looks like a whole ISO 20022 document.

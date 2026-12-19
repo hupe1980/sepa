@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for entry in &stmt.entries {
         match entry.signed_ct() {
-            Some(ct) => println!("{ct:+} ct {}", entry.reference().unwrap_or("")),
+            Some(ct) => println!("{ct:+} ct {}", entry.remittance_text().unwrap_or_default()),
             // The statement did not determine this one. Escalate the row —
             // never substitute a figure.
             None => println!("unresolved: amount {:?} direction {:?}",
@@ -54,9 +54,12 @@ returns signed hundredths only when magnitude, currency and direction are usable
 and consistent; otherwise it returns `None`, and the raw values remain on the
 entry for escalation.
 
-`reference()` is the remittance information (*Verwendungszweck*). German banks
-often split it across repeated `RmtInf/Ustrd` elements of 35 characters, so all
-occurrences are joined with a single space.
+`remittance_text()` is the remittance information (*Verwendungszweck*). German
+banks often split it across repeated `RmtInf/Ustrd` elements of 35 characters,
+so all occurrences are joined with a single space. `remittance()` keeps the
+lines unjoined, together with any structured creditor reference (`RmtInf/Strd`);
+`refs()` carries every `Refs` key, from `EndToEndId` to `UETR` — see
+[matching reports to payments](@/docs/reconciliation.md).
 
 ## Batch bookings
 
@@ -84,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for detail in &entry.details {
                 // Resolved from the detail, from AmtDtls, or from the entry
                 // when there is only one transaction to attribute it to.
-                println!("  {:?} {:?}", detail.end_to_end_id, detail.signed_ct());
+                println!("  {:?} {:?}", detail.refs.end_to_end_id, detail.signed_ct());
             }
 
             // Unresolved or inconsistent parts cannot be reconciled.

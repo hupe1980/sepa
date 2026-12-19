@@ -136,6 +136,6 @@ An amendment does **not** reset the sequence type to `FRST`. Carry on with
 
 ## See also
 
-- [Recalls](/docs/recalls/) — stopping this file *before* it settles
-- [Reversals](/docs/reversals/) — sending a settled collection back
-- [Bank statements](/docs/bank-statements/) — matching a batch booking to this file
+- [Recalls](@/docs/recalls.md) — stopping this file *before* it settles
+- [Reversals](@/docs/reversals.md) — sending a settled collection back
+- [Bank statements](@/docs/bank-statements.md) — matching a batch booking to this file

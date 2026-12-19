@@ -1,7 +1,7 @@
 +++
 title = "Schema versions"
-description = "Supported ISO 20022 versions and per-message schema selection."
-weight = 11
+description = "Which ISO 20022 versions of pain.001, pain.008, pain.002 and camt.053 the sepa crate writes and reads, and how to select one per message."
+weight = 12
 +++
 
 The required version varies by bank, so it is chosen per message rather than
@@ -10,7 +10,7 @@ at compile time.
 **The version is not the scheme.** SCT, SCT Instant and OCT Inst all use
 `pain.001.001.09`. Pick the *version* with `Pain001Builder::schema` and the
 *scheme* with `CreditTransferGroup::kind`; see
-[credit transfers](/docs/credit-transfers/). `EOLO` (OCT Inst) requires
+[credit transfers](@/docs/credit-transfers.md). `EOLO` (OCT Inst) requires
 `pain.001.001.09`.
 
 | Message | Versions, default first |
@@ -24,7 +24,7 @@ at compile time.
 | `camt.054` | parses `.001.08` |
 
 Readers require the exact supported message namespace and envelope. The
-[reader contract](/docs/reader-contracts/) distinguishes accepted versions from
+[reader contract](@/docs/reader-contracts.md) distinguishes accepted versions from
 versions covered by pinned XSD fixtures; neither implies full inbound XSD validation.
 
 ## Selecting one
@@ -72,7 +72,7 @@ required by the applicable scheme profile and your bank.**
 
 The supported SEPA versions have been mandatory since **19 November 2023**.
 Address requirements are independent of the version; see
-[postal addresses](/docs/addresses/).
+[postal addresses](@/docs/addresses.md).
 
 ## How the output is checked
 

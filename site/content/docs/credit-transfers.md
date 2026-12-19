@@ -18,7 +18,7 @@ coded values — a wrong one passes `xmllint` and is rejected by the bank.
 | OCT Inst | `OneLegOutInstant` | `EOLO` | `INST` | `CRED`/`DEBT`/`SHAR` |
 
 The scheme and the schema version are separate choices; see
-[schema versions](/docs/schema-versions/).
+[schema versions](@/docs/schema-versions.md).
 
 ## Ordinary transfers
 
@@ -244,6 +244,6 @@ both — the German DFÜ-Abkommen forbids it, and `build()` enforces it.
 
 ## See also
 
-- [Postal addresses](/docs/addresses/) — supported structured and hybrid forms
-- [Status reports](/docs/status-reports/) — what the bank sends back
-- [Schema versions](/docs/schema-versions/) — targeting a specific bank
+- [Postal addresses](@/docs/addresses.md) — supported structured and hybrid forms
+- [Status reports](@/docs/status-reports.md) — what the bank sends back
+- [Schema versions](@/docs/schema-versions.md) — targeting a specific bank

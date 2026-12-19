@@ -1,10 +1,10 @@
 [package]
 name         = "sepa"
-version      = "0.10.0"
+version      = "0.11.0"
 rust-version = "1.88"
 edition      = "2024"
 authors      = ["hupe1980"]
-description  = "SEPA identifiers and ISO 20022 payment messages: builders, bank-report parsers, validation and integer monetary arithmetic."
+description  = "SEPA payment files for Rust: IBAN/BIC validation, pain.001/pain.008 builders, pain.002 and camt.05x parsers, and reconciliation against your payments."
 repository   = "https://github.com/hupe1980/sepa"
 license      = "MIT OR Apache-2.0"
 keywords     = ["sepa", "iban", "iso20022", "payments", "banking"]

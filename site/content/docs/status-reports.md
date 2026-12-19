@@ -23,7 +23,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for tx in doc.rejected_transactions() {
             // `OrgnlEndToEndId` is optional in every version, so this is an
             // Option rather than a stand-in you cannot tell apart from real data.
-            match tx.original_end_to_end_id.as_deref() {
+            // `tx.refs` also carries `OrgnlInstrId`, `OrgnlUETR` and the mandate.
+            match tx.refs.end_to_end_id.as_deref() {
                 Some(id) => println!("{id} rejected: {:?}", tx.reason_codes),
                 None => println!("unattributable rejection: {:?}", tx.reason_codes),
             }
@@ -71,9 +72,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Verification of Payee
 
-DK Anlage 3 V3.9 section 2.2.6 (12 March 2025; printed page 234,
-[archive](https://www.ebics.de/fileadmin/unsecured/anlage3/anlage3_archiv/Anlage3_Archiv_V3_9.zip))
-defines these VoP outcomes in pain.002.001.10. They are **DK customer-profile
+DK Anlage 3 section 2.2.6 defines these VoP outcomes in pain.002.001.10: since
+V3.9 (12 March 2025,
+[archive](https://www.ebics.de/fileadmin/unsecured/anlage3/anlage3_archiv/Anlage3_Archiv_V3_9.zip)),
+unchanged in V26.11 (9 April 2026, effective 15 November 2026,
+[data formats](https://www.ebics.de/de/datenformate)). They are **DK customer-profile
 semantics**, not a universal EPC mapping, and separate from the EPC103-24
 inter-PSP API. The codes do not establish liability or settlement.
 

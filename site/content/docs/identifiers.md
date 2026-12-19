@@ -251,7 +251,7 @@ boundary your payment data lives in.
 
 | Table | Source | Size |
 |---|---|---|
-| BBAN structures and lengths | SWIFT IBAN Registry, release 102 | 89 countries |
+| BBAN structures and lengths | SWIFT IBAN Registry, release 103 | 89 countries |
 | SEPA scheme countries | EPC409-09 v8.0 | 42 codes |
 | Country codes | ISO 3166-1 alpha-2, plus `XK` | 250 codes |
 
@@ -260,5 +260,5 @@ BICs, postal countries and Creditor Identifiers share the country-code table.
 
 ## Next
 
-- [Getting started](/docs/getting-started/) — your first payment file
-- [Validation rules](/docs/validation/) — what banks reject that the XSD allows
+- [Getting started](@/docs/getting-started.md) — your first payment file
+- [Validation rules](@/docs/validation.md) — what banks reject that the XSD allows

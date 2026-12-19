@@ -29,6 +29,7 @@
 | `camt029` | 📥 Resolution of Investigation — the bank's answer to a recall |
 | `camt052` / `camt053` / `camt054` | 📥 Intraday report, end-of-day statement, notifications & returns |
 | `camt` | Shared entry model — batch bookings, `Btch/PmtInfId` back-reference, return fees, reconciliation guard |
+| `reconcile` | One set of transaction references (end-to-end id, UETR, mandate, …) and remittance for every reader, plus a conflict-aware matcher |
 | `address` | `PstlAdr` — this library emits structured & hybrid addresses |
 | `reference` | ISO 11649 RF Creditor Reference — validate **and** generate |
 | `party` · `purpose` · `country` · `currency` | Ultimate parties, the two distinct purpose code sets, ISO 3166, ISO 4217 |
@@ -61,7 +62,7 @@ Common types are re-exported at the crate root.
 ## 🚀 Quick start
 
 ```sh
-cargo add sepa@0.10
+cargo add sepa@0.11
 ```
 
 Optional features: `serde`, `time` — see [Dependencies](#-dependencies).
@@ -441,7 +442,7 @@ for entry in &stmt.entries {
     // ledger figure, and nothing here guesses one. `amount_raw` and
     // `indicator_raw` keep what the bank actually sent.
     match entry.signed_ct() {
-        Some(ct) => println!("{ct:+} ct  {}", entry.reference().unwrap_or("")),
+        Some(ct) => println!("{ct:+} ct  {}", entry.remittance_text().unwrap_or_default()),
         None => println!("unresolved: {:?} {:?}", entry.amount.amount_raw, entry.amount.direction_raw),
     }
 
@@ -460,9 +461,33 @@ for entry in &stmt.entries {
 
 Decoded field observations are retained alongside interpretations: `booking_date()` returns an
 `IsoDate` and `booking_date_raw` the text that arrived, so a non-conforming file
-is readable rather than rejected. `reference()` joins every `RmtInf/Ustrd`
-occurrence — German banks split a long *Verwendungszweck* into 35-character
-chunks, and reading only the first cuts it where the invoice number sits.
+is readable rather than rejected. `remittance_text()` joins every `RmtInf/Ustrd`
+line, because German banks split a long *Verwendungszweck* into 35-character
+chunks. The separate lines and structured creditor references stay available.
+
+### Matching a report to your payment
+
+A status report, a statement line and a recall answer name the original
+transaction with the same keys, and every reader exposes them under the same
+names: `refs` (end-to-end id, UETR, instruction id, mandate, the banks' own
+references) and `remittance`. One matcher covers all of them, compares only the
+keys both sides carry, and reports a contradiction instead of guessing:
+
+```rust
+use sepa::{RefKey, RefMatch, TransactionRefs};
+
+let mine = TransactionRefs::default()
+    .with(RefKey::EndToEndId, "INV-2026-001")
+    .with(RefKey::Uetr, "8a562c67-ca16-48ba-b074-65581be6f001");
+
+// e.g. `tx.refs` from a pain.002, `detail.refs` from a camt.053/054.
+let reported = TransactionRefs::default()
+    .with(RefKey::EndToEndId, "INV-2026-001")
+    .with(RefKey::Uetr, "0d9f2a4e-7c3b-4d1a-9e8f-123456789abc");
+
+// Same end-to-end reference, different UETR: not your payment.
+assert_eq!(reported.matches(&mine), RefMatch::Conflict(RefKey::Uetr));
+```
 
 **Nothing on the read path invents a number, and nothing drops a row.** Money
 has a magnitude *and* a direction; lose either and there is no figure, so
@@ -511,7 +536,7 @@ not the current-version catalogue.
 
 | Standard | Used for |
 |---|---|
-| ISO 13616-1 + SWIFT IBAN Registry r102 | 89-country BBAN structure + length table |
+| ISO 13616-1 + SWIFT IBAN Registry r103 | 89-country BBAN structure + length table |
 | EPC409-09 v8.0 | SEPA scheme country list (42 codes) |
 | ISO 9362:2022 · ISO 3166-1 alpha-2 | BIC format; 249 country codes + `XK` |
 | EPC262-08 · ISO 11649 | Creditor Identifier and RF reference check digits |
@@ -576,7 +601,7 @@ While `0.x`, minor releases may break the Rust API, stored forms, reader behavio
 or emitted output. [CHANGELOG.md](CHANGELOG.md) distinguishes those contracts.
 Patch releases preserve public signatures and valid output; security fixes may
 tighten input checks. Pin the version deliberately and review migration notes.
-Examples target **0.10**.
+Examples target **0.11**.
 
 ## 📄 License
 

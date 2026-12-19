@@ -67,6 +67,8 @@ fuzz_target!(|data: &[u8]| {
                     .as_ref()
                     .map(|s| (s.verification(), s.is_verification()));
                 let _ = tx.additional_info.len();
+                check_references(&tx.refs, &tx.remittance);
+                let _ = (tx.original_execution_date(), tx.original_collection_date());
             }
         }
     }
@@ -81,6 +83,7 @@ fuzz_target!(|data: &[u8]| {
             let _ = (tx.is_accepted(), tx.is_rejected());
             let _ = tx.original_execution_date();
             let _ = tx.original_collection_date();
+            check_references(&tx.refs, &tx.remittance);
         }
         for group in &doc.groups {
             let _ = group.all_transactions().count();
@@ -116,9 +119,11 @@ fuzz_target!(|data: &[u8]| {
                 );
                 let _ = entry.is_return();
                 let _ = entry.end_to_end_id();
+                let _ = (entry.uetr(), entry.creditor_id(), entry.remittance_text());
                 let _ = entry.counterparty_iban();
 
                 for detail in &entry.details {
+                    check_references(&detail.refs, &detail.remittance);
                     // A detail is the one level with a *weaker* invariant, and
                     // deliberately so: a sole detail with no itemised amount
                     // inherits the entry's, which is safe precisely because
@@ -228,5 +233,27 @@ fn assert_indicator(indicator: Option<sepa::CreditDebitIndicator>, raw: Option<&
             indicator.as_code(),
             "a direction must round-trip to the text it was read from"
         );
+    }
+}
+
+/// Invariants every reader's reference and remittance records keep, whatever
+/// the input: a reference set never contradicts itself, a reported key is
+/// never empty, and the joined remittance text is exactly its lines.
+fn check_references(refs: &sepa::TransactionRefs, remittance: &sepa::Remittance) {
+    assert!(
+        !matches!(refs.matches(refs), sepa::RefMatch::Conflict(_)),
+        "a reference set cannot conflict with itself"
+    );
+    for key in sepa::RefKey::ALL {
+        assert!(refs.get(key).is_none_or(|value| !value.is_empty()));
+    }
+    assert!(remittance.unstructured.iter().all(|line| !line.is_empty()));
+    assert_eq!(
+        remittance.text().map(|text| text.into_owned()),
+        (!remittance.unstructured.is_empty()).then(|| remittance.unstructured.join(" "))
+    );
+    for reference in &remittance.structured {
+        assert!(!reference.reference.is_empty());
+        let _ = reference.rf();
     }
 }

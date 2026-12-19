@@ -2009,7 +2009,7 @@ fn pain002_round_trip_reads_back_our_own_identifiers() {
     let rejected = doc.rejected_transactions();
     assert_eq!(rejected.len(), 1, "the commented-out block must be ignored");
     let tx = rejected[0];
-    assert_eq!(tx.original_end_to_end_id.as_deref(), Some("INV-2026-001"));
+    assert_eq!(tx.refs.end_to_end_id.as_deref(), Some("INV-2026-001"));
     assert_eq!(tx.original_amount_ct, Some(12_000));
     // Entities and numeric character references are decoded.
     assert_eq!(tx.original_creditor_name.as_deref(), Some("Blümel & Söhne"));
@@ -2089,7 +2089,7 @@ fn camt053_batch_booking_exposes_every_transaction() {
     let ids: Vec<_> = entry
         .details
         .iter()
-        .filter_map(|d| d.end_to_end_id.as_deref())
+        .filter_map(|d| d.refs.end_to_end_id.as_deref())
         .collect();
     assert_eq!(ids, ["E2E-1", "E2E-2", "E2E-3"]);
     // The details sum to the aggregate entry amount.
@@ -3420,4 +3420,186 @@ fn sr004_errors_never_print_a_callers_account_number() {
     let wrong_family = CAMT053_BATCH.replace("camt.053.001.08", "camt.052.001.08");
     let err = parse_camt053(&wrong_family).unwrap_err();
     assert_no_account_number("Camt053ParseError", &format!("{err} {err:?}"));
+}
+
+// ── reconciliation keys (spec: transaction references) ───────────────────────
+
+#[test]
+fn builders_never_emit_a_uetr() {
+    // DK Anlage 3 has no UETR in any SEPA initiation flow and the GBIC_5
+    // subsets reject it, so the builders must not start emitting one.
+    for xml in [
+        sct(CreditTransferSchema::IsoV9),
+        sdd(DirectDebitSchema::IsoV8),
+    ] {
+        assert!(!xml.contains("UETR"), "{xml}");
+    }
+}
+
+/// The same direct debit, as a status report, a statement line and a recall
+/// answer would each report it.
+const SHARED_E2E: &str = "INV-2026-0815";
+const SHARED_MANDATE: &str = "MND-0815";
+
+fn status_report_refs() -> sepa::TransactionRefs {
+    let xml = format!(
+        r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">
+  <CstmrPmtStsRpt>
+    <GrpHdr><MsgId>R</MsgId><CreDtTm>2026-07-21T09:00:00</CreDtTm></GrpHdr>
+    <OrgnlGrpInfAndSts><OrgnlMsgId>DD-1</OrgnlMsgId></OrgnlGrpInfAndSts>
+    <OrgnlPmtInfAndSts><OrgnlPmtInfId>P</OrgnlPmtInfId>
+      <TxInfAndSts><OrgnlEndToEndId>{SHARED_E2E}</OrgnlEndToEndId><TxSts>RJCT</TxSts>
+        <OrgnlTxRef><MndtRltdInf><MndtId>{SHARED_MANDATE}</MndtId></MndtRltdInf></OrgnlTxRef>
+      </TxInfAndSts>
+    </OrgnlPmtInfAndSts>
+  </CstmrPmtStsRpt>
+</Document>"#
+    );
+    parse_pain002(&xml).unwrap().payment_info_statuses[0].transactions[0]
+        .refs
+        .clone()
+}
+
+fn statement_refs() -> sepa::TransactionRefs {
+    let xml = format!(
+        r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.054.001.08">
+  <BkToCstmrDbtCdtNtfctn>
+    <GrpHdr><MsgId>N</MsgId><CreDtTm>2026-07-21T09:00:00</CreDtTm></GrpHdr>
+    <Ntfctn><Id>N1</Id>
+      <Ntry><Amt Ccy="EUR">49.90</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <NtryDtls><TxDtls><Refs><EndToEndId>{SHARED_E2E}</EndToEndId><MndtId>{SHARED_MANDATE}</MndtId>
+          <TxId>BANK-TX-1</TxId></Refs></TxDtls></NtryDtls>
+      </Ntry>
+    </Ntfctn>
+  </BkToCstmrDbtCdtNtfctn>
+</Document>"#
+    );
+    sepa::parse_camt054(&xml).unwrap().notifications[0].entries[0]
+        .refs()
+        .unwrap()
+        .clone()
+}
+
+fn recall_answer_refs() -> sepa::TransactionRefs {
+    let xml = format!(
+        r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.029.001.06">
+  <RsltnOfInvstgtn>
+    <Assgnmt><Id>A</Id><CreDtTm>2026-07-21T09:00:00</CreDtTm></Assgnmt>
+    <Sts><Conf>CNCL</Conf></Sts>
+    <CxlDtls><TxInfAndSts><OrgnlEndToEndId>{SHARED_E2E}</OrgnlEndToEndId><TxCxlSts>ACCR</TxCxlSts>
+      <OrgnlTxRef><MndtRltdInf><MndtId>{SHARED_MANDATE}</MndtId></MndtRltdInf></OrgnlTxRef>
+    </TxInfAndSts></CxlDtls>
+  </RsltnOfInvstgtn>
+</Document>"#
+    );
+    sepa::parse_camt029(&xml)
+        .unwrap()
+        .transactions()
+        .next()
+        .unwrap()
+        .refs
+        .clone()
+}
+
+#[test]
+fn one_matcher_reconciles_status_report_statement_and_cancellation() {
+    use sepa::{RefKey, RefMatch, TransactionRefs};
+
+    // One matching routine, written once against the shared vocabulary.
+    fn is_mine(mine: &TransactionRefs, reported: &TransactionRefs) -> RefMatch {
+        reported.matches(mine)
+    }
+
+    let mine = TransactionRefs::default()
+        .with(RefKey::EndToEndId, SHARED_E2E)
+        .with(RefKey::MandateId, SHARED_MANDATE);
+    let reported = [status_report_refs(), statement_refs(), recall_answer_refs()];
+    for refs in &reported {
+        assert_eq!(is_mine(&mine, refs), RefMatch::Matched(RefKey::EndToEndId));
+    }
+    // ...and the three reports agree with one another.
+    assert!(reported[0].matches(&reported[1]).is_match());
+    assert!(reported[1].matches(&reported[2]).is_match());
+
+    // A collection under the same mandate but another end-to-end reference
+    // is not this payment.
+    let sibling = TransactionRefs::default()
+        .with(RefKey::EndToEndId, "INV-2026-0816")
+        .with(RefKey::MandateId, SHARED_MANDATE);
+    assert_eq!(
+        is_mine(&sibling, &reported[1]),
+        RefMatch::Conflict(RefKey::EndToEndId)
+    );
+}
+
+#[test]
+fn reconciliation_records_never_debug_a_full_iban() {
+    let statement = CAMT053_BATCH
+        .replace(
+            "<EndToEndId>E2E-1</EndToEndId>",
+            "<EndToEndId>E2E-1</EndToEndId><UETR>8a562c67-ca16-48ba-b074-65581be6f001</UETR>",
+        )
+        .replace(
+            "<RltdPties><Dbtr><Pty><Nm>Kunde Eins</Nm></Pty></Dbtr></RltdPties>",
+            "<RltdPties><Dbtr><Pty><Nm>Kunde Eins</Nm></Pty></Dbtr>\
+         <DbtrAcct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></DbtrAcct></RltdPties>\
+         <RmtInf><Ustrd>Invoice 1</Ustrd></RmtInf>",
+        );
+    let doc = parse_camt053(&statement).unwrap();
+    let entry = &doc.statements[0].entries[0];
+    let detail = &entry.details[0];
+    for shown in [
+        format!("{detail:?}"),
+        format!("{:?}", detail.refs),
+        format!("{:?}", detail.remittance),
+        format!("{entry:#?}"),
+    ] {
+        assert_no_account_number("reconciliation records", &shown);
+    }
+    // The references themselves are not personal data and stay readable.
+    assert!(format!("{:?}", detail.refs).contains("8a562c67-ca16-48ba-b074-65581be6f001"));
+
+    // A pain.002 echoing the debtor's account in `OrgnlTxRef`.
+    let report = r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">
+  <CstmrPmtStsRpt>
+    <GrpHdr><MsgId>R</MsgId><CreDtTm>2026-07-21T09:00:00</CreDtTm></GrpHdr>
+    <OrgnlGrpInfAndSts><OrgnlMsgId>DD-1</OrgnlMsgId></OrgnlGrpInfAndSts>
+    <OrgnlPmtInfAndSts><OrgnlPmtInfId>P</OrgnlPmtInfId>
+      <TxInfAndSts><OrgnlEndToEndId>E2E-1</OrgnlEndToEndId><TxSts>RJCT</TxSts>
+        <OrgnlTxRef>
+          <RmtInf><Ustrd>Invoice 1</Ustrd></RmtInf>
+          <DbtrAcct><Id><IBAN>NL91ABNA0417164300</IBAN></Id></DbtrAcct>
+          <CdtrAcct><Id><IBAN>DE89370400440532013000</IBAN></Id></CdtrAcct>
+        </OrgnlTxRef>
+      </TxInfAndSts>
+    </OrgnlPmtInfAndSts>
+  </CstmrPmtStsRpt>
+</Document>"#;
+    let doc = parse_pain002(report).unwrap();
+    let tx = &doc.payment_info_statuses[0].transactions[0];
+    assert_eq!(tx.refs.end_to_end_id.as_deref(), Some("E2E-1"));
+    for shown in [format!("{tx:?}"), format!("{doc:#?}")] {
+        assert_no_account_number("pain.002 reconciliation records", &shown);
+    }
+}
+
+#[test]
+fn camt054_reads_the_creditor_identifier_from_the_creditor_party() {
+    let xml = r#"<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.054.001.08">
+  <BkToCstmrDbtCdtNtfctn>
+    <GrpHdr><MsgId>N</MsgId><CreDtTm>2026-07-21T09:00:00</CreDtTm></GrpHdr>
+    <Ntfctn><Id>N1</Id>
+      <Ntry><Amt Ccy="EUR">49.90</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+        <NtryDtls><TxDtls><Refs><EndToEndId>E</EndToEndId><MndtId>M</MndtId></Refs>
+          <RltdPties><Cdtr><Pty><Nm>Verein</Nm><Id><PrvtId><Othr><Id>DE98ZZZ09999999999</Id>
+            <SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></Pty></Cdtr></RltdPties>
+        </TxDtls></NtryDtls>
+      </Ntry>
+    </Ntfctn>
+  </BkToCstmrDbtCdtNtfctn>
+</Document>"#;
+    let doc = sepa::parse_camt054(xml).unwrap();
+    let entry = &doc.notifications[0].entries[0];
+    assert_eq!(entry.creditor_id(), Some("DE98ZZZ09999999999"));
+    assert_eq!(entry.mandate_id(), Some("M"));
 }

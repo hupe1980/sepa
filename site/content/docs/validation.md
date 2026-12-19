@@ -1,7 +1,7 @@
 +++
 title = "Validation & character set"
 description = "The EPC rules that decide whether a bank accepts a SEPA file — amount ranges, name lengths, identifiers — and the EPC217-08 conversion table."
-weight = 10
+weight = 11
 +++
 
 Schema validity does not establish scheme or bank acceptance. Generic ISO types

@@ -1,6 +1,6 @@
 +++
 title = "sepa — SEPA payment files for Rust"
-description = "SEPA payment messages for Rust: checked identifiers, XML builders, bank-report parsers and integer money."
+description = "SEPA payment files for Rust: validate IBAN and BIC, build pain.001 and pain.008, parse pain.002 and camt.053 bank reports, and match them to your payments."
 template = "index.html"
 +++
 
@@ -19,6 +19,7 @@ facts. It does not execute payments or certify a bank's acceptance.
 <li><strong>Log-safe accounts</strong><p><code>Debug</code> prints <code>Iban(DE…3000)</code>, never the full account — in builder inputs and parsed bank reports alike. Errors carry no input values.</p></li>
 <li><strong>Integer money</strong><p>Monetary values use integer hundredths. Currency and direction remain explicit; no floating-point rounding.</p></li>
 <li><strong>Faithful observations</strong><p>Unreadable amounts and directions remain visible. Signing returns <code>None</code> when the reported facts do not support a figure.</p></li>
+<li><strong>Match reports to payments</strong><p>Status reports, statement lines and recall answers expose the same references: end-to-end id, UETR, mandate, remittance. One matcher compares only the keys both sides carry and reports a contradiction instead of guessing.</p></li>
 <li><strong>Errors name the row</strong><p>A failure reports the ISO element <em>and</em> the group and transaction index — actionable in a collection run of ten thousand.</p></li>
 <li><strong>Independent schema fixtures</strong><p>The generated fixture matrix is checked in CI against pinned ISO schemas and German GBIC 5 subsets. This is test evidence, not certification of every possible document.</p></li>
 <li><strong>No transport or runtime</strong><p>Build strings or stream to your own writer. Storage and transport stay yours. Supply message IDs, creation timestamps and payment dates: the crate never reads the clock, so the same inputs rebuild the same file.</p></li>
@@ -114,4 +115,25 @@ Plus IBAN and BIC validation, SEPA Creditor Identifiers, ISO 11649 RF
 references, structured postal addresses, and the real EPC217-08 character
 conversion table.
 
-[Read the documentation →](/docs/)
+## FAQ
+
+**Does it send payments to my bank?**
+No. It builds and parses the XML files; uploading them (EBICS, an online-banking
+portal, an API) stays with you.
+
+**Which ISO 20022 versions does it write?**
+`pain.001.001.09` and `pain.008.001.08` by default, the versions SEPA has
+mandated since November 2023, with older ones selectable. See
+[schema versions](@/docs/schema-versions.md).
+
+**How do I match a bank's status report or statement to my payment?**
+Every reader exposes the original references as `refs`, and
+`TransactionRefs::matches` tells you whether a record is yours, unrelated, or
+contradicts itself. See [matching reports to payments](@/docs/reconciliation.md).
+
+**Is a schema-valid file accepted by the bank?**
+Not necessarily. The XSD allows values that SEPA rules reject, such as a
+140-character name or a zero amount. `build()` enforces those rules before any
+XML exists. See [validation](@/docs/validation.md).
+
+[Read the documentation →](@/docs/_index.md)

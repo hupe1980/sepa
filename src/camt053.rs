@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(e.booking_date(), Some(IsoDate::new(2026, 7, 14).unwrap()));
         assert_eq!(e.account_servicer_ref.as_deref(), Some("SVCRREF-001"));
         assert_eq!(e.end_to_end_id(), Some("E2E-INV-2026"));
-        assert_eq!(e.reference(), Some("Invoice 2026-07-001"));
+        assert_eq!(e.remittance_text().as_deref(), Some("Invoice 2026-07-001"));
         assert_eq!(e.counterparty_name(), Some("Max Mustermann GmbH"));
         assert_eq!(
             e.counterparty_iban().map(crate::AccountId::as_str),
@@ -485,7 +485,10 @@ mod tests {
             e.counterparty_iban().map(crate::AccountId::as_str),
             Some("NL91ABNA0417164300")
         );
-        assert_eq!(e.reference(), Some("Supplier invoice July"));
+        assert_eq!(
+            e.remittance_text().as_deref(),
+            Some("Supplier invoice July")
+        );
     }
 
     #[test]

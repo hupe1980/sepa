@@ -54,3 +54,5 @@ target
 /.specify/
 /.claude/
 /.github/skills/speckit-*/
+
+FEEDBACK_*.md

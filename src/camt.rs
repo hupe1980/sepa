@@ -771,19 +771,29 @@ pub struct EntryDetail {
     signed_amount_ct: Option<i64>,
     #[cfg_attr(feature = "serde", serde(skip_deserializing))]
     signed_currency: Option<String>,
-    /// End-to-end reference from the original payment instruction.
-    pub end_to_end_id: Option<String>,
-    /// Mandate reference (direct debits, `MndtId`).
-    pub mandate_id: Option<String>,
-    /// SEPA Creditor Identifier (`CdtrId`).
-    pub creditor_id: Option<String>,
-    /// Remittance information / payment reference (`RmtInf/Ustrd`).
+    /// The references naming this transaction (`TxDtls/Refs`): `MsgId`,
+    /// `PmtInfId`, `InstrId`, `EndToEndId`, `UETR`, `TxId`, `MndtId`,
+    /// `AcctSvcrRef` and `ClrSysRef`, each exactly as reported.
     ///
-    /// `Ustrd` is unbounded in camt, and German banks routinely split one
-    /// *Verwendungszweck* across several occurrences of 35 characters each.
-    /// All of them are joined with a single space, so the reference reads as
-    /// the payer wrote it rather than being cut at the first line.
-    pub reference: Option<String>,
+    /// Which of them a bank fills is its choice — see
+    /// [`crate::reconcile`]. Match with
+    /// [`TransactionRefs::matches`](crate::TransactionRefs::matches).
+    pub refs: crate::TransactionRefs,
+    /// SEPA creditor identifier of a direct debit: the creditor's
+    /// `Id/PrvtId/Othr/Id` whose `SchmeNm/Prtry` is `SEPA`, under
+    /// `RltdPties/Cdtr` (`RltdPties/Cdtr/Pty` from `.001.07`).
+    ///
+    /// This is where DK Anlage 3 puts it, "as in pain.008". Another private
+    /// identification of the creditor — a customer number, a tax id — is not a
+    /// creditor identifier and is not reported here.
+    pub creditor_id: Option<String>,
+    /// Remittance information (`RmtInf`): every `Ustrd` line and every
+    /// structured creditor reference, in document order.
+    ///
+    /// German banks routinely split one *Verwendungszweck* across several
+    /// 35-character `Ustrd` lines; [`Remittance::text`](crate::Remittance::text)
+    /// joins them so the reference reads as the payer wrote it.
+    pub remittance: crate::Remittance,
     /// Counterparty name (debtor for credits; creditor for debits).
     pub counterparty_name: Option<String>,
     /// Counterparty IBAN, exactly as reported (`Debug` masks it).
@@ -1255,16 +1265,28 @@ impl CashEntry {
         self.details.first()
     }
 
+    /// References of the first detail.
+    #[must_use]
+    pub fn refs(&self) -> Option<&crate::TransactionRefs> {
+        Some(&self.first_detail()?.refs)
+    }
+
     /// End-to-end reference of the first detail.
     #[must_use]
     pub fn end_to_end_id(&self) -> Option<&str> {
-        self.first_detail()?.end_to_end_id.as_deref()
+        self.refs()?.end_to_end_id.as_deref()
+    }
+
+    /// UETR of the first detail.
+    #[must_use]
+    pub fn uetr(&self) -> Option<&str> {
+        self.refs()?.uetr.as_deref()
     }
 
     /// Mandate reference of the first detail.
     #[must_use]
     pub fn mandate_id(&self) -> Option<&str> {
-        self.first_detail()?.mandate_id.as_deref()
+        self.refs()?.mandate_id.as_deref()
     }
 
     /// SEPA Creditor Identifier of the first detail.
@@ -1274,9 +1296,20 @@ impl CashEntry {
     }
 
     /// Remittance information of the first detail.
+    ///
+    /// For an entry with no `NtryDtls`, the only text may be
+    /// [`additional_info`](Self::additional_info).
     #[must_use]
-    pub fn reference(&self) -> Option<&str> {
-        self.first_detail()?.reference.as_deref()
+    pub fn remittance(&self) -> Option<&crate::Remittance> {
+        Some(&self.first_detail()?.remittance)
+    }
+
+    /// The unstructured remittance text of the first detail, its `Ustrd`
+    /// lines joined by a single space — see
+    /// [`Remittance::text`](crate::Remittance::text).
+    #[must_use]
+    pub fn remittance_text(&self) -> Option<std::borrow::Cow<'_, str>> {
+        self.remittance()?.text()
     }
 
     /// Counterparty name of the first detail.
@@ -1397,24 +1430,17 @@ const fn signed(indicator: CreditDebitIndicator, amount_ct: i64) -> Option<i64> 
     }
 }
 
-/// Every `Ustrd` under `RmtInf`, joined with a single space.
-///
-/// `RmtInf/Ustrd` is `0..n`. A German bank splits a long *Verwendungszweck*
-/// across several 35-character occurrences, so reading only the first one
-/// truncates the reference an invoice is matched by — usually right where the
-/// invoice number sits. `None` when there is no non-empty occurrence.
-fn joined_unstructured(rmt_inf: &Node) -> Option<String> {
-    let mut out = String::new();
-    for part in rmt_inf.children_named("Ustrd") {
-        if part.text.is_empty() {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(&part.text);
-    }
-    (!out.is_empty()).then_some(out)
+/// The SEPA creditor identifier of `RltdPties/Cdtr`: the first
+/// `Id/PrvtId/Othr` whose `SchmeNm/Prtry` is `SEPA`, in either party shape.
+fn creditor_scheme_id(parties: Option<&Node>) -> Option<String> {
+    let creditor = parties?.child("Cdtr")?;
+    let party = creditor.child("Pty").unwrap_or(creditor);
+    party
+        .path(&["Id", "PrvtId"])?
+        .children_named("Othr")
+        .find(|other| other.text_at(&["SchmeNm", "Prtry"]) == Some("SEPA"))
+        .and_then(|other| other.text_of("Id"))
+        .map(str::to_owned)
 }
 
 /// A party name, handling both the flat and the `Party40Choice` shapes.
@@ -1531,7 +1557,6 @@ pub(crate) struct EntryContext<'a> {
 
 pub(crate) fn parse_detail(td: &Node, entry: &EntryContext<'_>) -> EntryDetail {
     let refs = td.child("Refs");
-    let ref_of = |tag: &str| refs.and_then(|r| r.text_of(tag)).map(str::to_owned);
 
     // `TxDtls/CdtDbtInd` is optional and overrides the entry's when present —
     // that is how a single returned collection inside a credit batch is
@@ -1598,10 +1623,11 @@ pub(crate) fn parse_detail(td: &Node, entry: &EntryContext<'_>) -> EntryDetail {
         transaction_amount,
         signed_amount_ct,
         signed_currency: entry.amount.currency.clone(),
-        end_to_end_id: ref_of("EndToEndId"),
-        mandate_id: ref_of("MndtId"),
-        creditor_id: ref_of("CdtrId"),
-        reference: td.child("RmtInf").and_then(joined_unstructured),
+        refs: refs
+            .map(crate::TransactionRefs::from_camt_refs)
+            .unwrap_or_default(),
+        creditor_id: creditor_scheme_id(parties),
+        remittance: crate::Remittance::parse(td.child("RmtInf")),
         counterparty_name: party_name(parties, name_tag),
         counterparty_iban: parties
             .and_then(|p| p.text_at(&[acct_tag, "Id", "IBAN"]))
@@ -2085,9 +2111,10 @@ mod tests {
                </Ntry>"#,
         );
         assert_eq!(
-            e.reference(),
+            e.remittance_text().as_deref(),
             Some("Rechnung 2026-07 Teilzahlung 1 von 3, Kundennummer 4711 RG-NR 2026-000815")
         );
+        assert_eq!(e.remittance().map(|r| r.unstructured.len()), Some(3));
 
         // A single occurrence is unchanged, and an empty one reads as absent.
         let one = entry(
@@ -2095,13 +2122,91 @@ mod tests {
                  <NtryDtls><TxDtls><RmtInf><Ustrd>Miete Juli</Ustrd></RmtInf></TxDtls></NtryDtls>
                </Ntry>"#,
         );
-        assert_eq!(one.reference(), Some("Miete Juli"));
+        assert_eq!(one.remittance_text().as_deref(), Some("Miete Juli"));
         let none = entry(
             r#"<Ntry><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd>
                  <NtryDtls><TxDtls><RmtInf><Ustrd/></RmtInf></TxDtls></NtryDtls>
                </Ntry>"#,
         );
-        assert_eq!(none.reference(), None);
+        assert_eq!(none.remittance_text(), None);
+    }
+
+    #[test]
+    fn every_refs_element_is_read_exactly() {
+        let e = entry(
+            r#"<Ntry><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>DBIT</CdtDbtInd>
+                 <NtryDtls><TxDtls><Refs>
+                   <MsgId>MSG-1</MsgId><AcctSvcrRef>ASR-1</AcctSvcrRef>
+                   <PmtInfId>PMT-1</PmtInfId><InstrId>INS-1</InstrId>
+                   <EndToEndId>E2E-1</EndToEndId>
+                   <UETR>8a562c67-ca16-48ba-b074-65581be6f001</UETR>
+                   <TxId>TX-1</TxId><MndtId>MND-1</MndtId><ChqNb>CHQ-1</ChqNb>
+                   <ClrSysRef>CSR-1</ClrSysRef>
+                 </Refs></TxDtls></NtryDtls></Ntry>"#,
+        );
+        let refs = e.refs().expect("detail");
+        for (key, value) in [
+            (crate::RefKey::MessageId, "MSG-1"),
+            (crate::RefKey::AccountServicerRef, "ASR-1"),
+            (crate::RefKey::PaymentInfoId, "PMT-1"),
+            (crate::RefKey::InstructionId, "INS-1"),
+            (crate::RefKey::EndToEndId, "E2E-1"),
+            (crate::RefKey::Uetr, "8a562c67-ca16-48ba-b074-65581be6f001"),
+            (crate::RefKey::TransactionId, "TX-1"),
+            (crate::RefKey::MandateId, "MND-1"),
+            (crate::RefKey::ClearingSystemRef, "CSR-1"),
+        ] {
+            assert_eq!(refs.get(key), Some(value), "{key}");
+        }
+        assert_eq!(e.uetr(), Some("8a562c67-ca16-48ba-b074-65581be6f001"));
+
+        // Empty elements are absent; no `Refs` at all is an empty set.
+        let empty = entry(
+            r#"<Ntry><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>DBIT</CdtDbtInd>
+                 <NtryDtls><TxDtls><Refs><EndToEndId> </EndToEndId><UETR/></Refs></TxDtls>
+                 <TxDtls/></NtryDtls></Ntry>"#,
+        );
+        assert!(empty.details.iter().all(|d| d.refs.is_empty()));
+    }
+
+    #[test]
+    fn creditor_identifier_comes_from_the_creditor_party_under_scheme_sepa() {
+        let creditor = |party: &str| {
+            entry(&format!(
+                r#"<Ntry><Amt Ccy="EUR">49.90</Amt><CdtDbtInd>DBIT</CdtDbtInd>
+                     <NtryDtls><TxDtls>
+                       <Refs><EndToEndId>E</EndToEndId><MndtId>M</MndtId></Refs>
+                       <RltdPties>{party}</RltdPties>
+                     </TxDtls></NtryDtls></Ntry>"#
+            ))
+        };
+        let sepa_id =
+            "<Othr><Id>DE98ZZZ09999999999</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr>";
+        let customer = "<Othr><Id>CUST-4711</Id><SchmeNm><Cd>CUST</Cd></SchmeNm></Othr>";
+
+        // `.001.08`: `Party40Choice` wraps the party in `Pty`; a non-SEPA
+        // identification before it is skipped.
+        let wrapped = creditor(&format!(
+            "<Cdtr><Pty><Nm>Verein</Nm><Id><PrvtId>{customer}{sepa_id}</PrvtId></Id></Pty></Cdtr>"
+        ));
+        assert_eq!(wrapped.creditor_id(), Some("DE98ZZZ09999999999"));
+
+        // `.001.02`: the party is flat.
+        let flat = creditor(&format!(
+            "<Cdtr><Nm>Verein</Nm><Id><PrvtId>{sepa_id}</PrvtId></Id></Cdtr>"
+        ));
+        assert_eq!(flat.creditor_id(), Some("DE98ZZZ09999999999"));
+
+        // Another scheme is not a creditor identifier, and the ultimate
+        // creditor is not where DK puts it.
+        let other = creditor(&format!(
+            "<Cdtr><Pty><Id><PrvtId>{customer}</PrvtId></Id></Pty></Cdtr>"
+        ));
+        assert_eq!(other.creditor_id(), None);
+        let ultimate = creditor(&format!(
+            "<UltmtCdtr><Pty><Id><PrvtId>{sepa_id}</PrvtId></Id></Pty></UltmtCdtr>"
+        ));
+        assert_eq!(ultimate.creditor_id(), None);
     }
 
     #[test]

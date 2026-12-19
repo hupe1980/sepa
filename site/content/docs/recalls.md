@@ -207,7 +207,7 @@ assert_eq!(answer.resolved_case_id.as_deref(), Some("CXL-2026-07-001"));
 assert!(answer.is_accepted());
 
 let tx = answer.transactions().next().unwrap();
-assert_eq!(tx.original_end_to_end_id.as_deref(), Some("E2E-1"));
+assert_eq!(tx.refs.end_to_end_id.as_deref(), Some("E2E-1"));
 assert_eq!(tx.status, Some(CancellationStatus::Accepted));
 # Ok::<(), sepa::Camt029ParseError>(())
 ```

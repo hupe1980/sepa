@@ -15,6 +15,69 @@ Review the migration notes before upgrading.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+Default wire versions, emitted output and Rust 1.88 are unchanged. Readers keep
+every reference a bank echoes back, and one matcher answers "is this my
+payment?" for status reports, statement lines and recall answers alike.
+Reported in [#1](https://github.com/hupe1980/sepa/issues/1).
+
+> **Migration.** The original-transaction references move into one shared
+> `refs: TransactionRefs` field, and remittance into `remittance: Remittance`:
+>
+> | Before | After |
+> |---|---|
+> | `tx.original_end_to_end_id` (pain.002, camt.029) | `tx.refs.end_to_end_id` |
+> | `tx.original_instruction_id` (pain.002, camt.029) | `tx.refs.instruction_id` |
+> | `detail.end_to_end_id` / `detail.mandate_id` (camt) | `detail.refs.end_to_end_id` / `detail.refs.mandate_id` |
+> | `detail.reference` (camt, joined `Ustrd`) | `detail.remittance.text()` |
+> | `entry.reference()` | `entry.remittance_text()` |
+>
+> `entry.end_to_end_id()` and `entry.mandate_id()` are unchanged.
+
+### Added
+
+- **`sepa::reconcile`**: `TransactionRefs` holds the nine keys a bank can
+  echo (message, payment-information, instruction, end-to-end, UETR,
+  transaction, mandate, account-servicer and clearing-system references), each
+  exactly as reported and never inherited from a parent block.
+  `TransactionRefs::matches` returns `Matched(key)`, `Conflict(key)` or
+  `Unrelated`: the strongest shared key decides, any disagreement outranks
+  every agreement, the mandate, payment-information and message ids can only
+  contradict, `NOTPROVIDED` is no key, and the UETR compares case-insensitively.
+- **pain.002** `TransactionStatus`: `refs` now includes `OrgnlUETR`,
+  `AcctSvcrRef`, `ClrSysRef`, the mandate id from `OrgnlTxRef` and the original
+  message id. Also added: `status_id`, `remittance`, `original_creditor_id`, and
+  `original_execution_date()` / `original_collection_date()`.
+- **camt.052/053/054** `EntryDetail`: `refs` reads every `Refs` element,
+  including `UETR`, `InstrId`, `TxId`, `AcctSvcrRef`, `ClrSysRef`, `MsgId` and
+  `PmtInfId`. `remittance` keeps every `Ustrd` line and structured creditor
+  reference in document order. New `CashEntry` accessors: `refs()`, `uetr()`,
+  `remittance()`, `remittance_text()`.
+- **camt.029** `TransactionCancellationStatus`: `refs` (with `OrgnlTxId`,
+  `OrgnlClrSysRef` and the mandate id) and `remittance`.
+- `Remittance::creditor_reference()` and `CreditorReference::rf()`. `rf()`
+  reports a missing `RF` prefix (such as a Belgian `+++…+++` communication)
+  separately from a malformed RF reference.
+- Guide: [Matching reports to payments](https://hupe1980.github.io/sepa/docs/reconciliation/).
+
+### Fixed
+
+- **Brazilian IBANs with a letter in the bank code or account type are
+  accepted.** SWIFT IBAN Registry release 103 (September 2026) changed Brazil
+  from `8!n5!n10!n1!a1!c` to `8!c5!n10!n1!c1!c`.
+- Site links between guides no longer drop the `/sepa` base path.
+- camt `EntryDetail::creditor_id` was always `None`, because it read
+  `Refs/CdtrId`, an element that does not exist. It now reads the SEPA creditor
+  identifier from `RltdPties/Cdtr`, under the private identification with
+  scheme name `SEPA`.
+
+### Documentation
+
+- DFÜ-Abkommen Anlage 3 V26.11 (effective 2026-11-15) checked: the GBIC 5
+  subsets and the VoP reason codes are unchanged. SEPA pain.001/008 still carry
+  no UETR, and this crate's builders never emit one.
+
 ## [0.10.0] - 2026-11-20
 
 Default wire versions and Rust 1.88 remain unchanged. The only emitted-output

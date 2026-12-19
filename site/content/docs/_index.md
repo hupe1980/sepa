@@ -1,6 +1,6 @@
 +++
 title = "Documentation"
-description = "Guides for SEPA payment files in Rust: IBAN and BIC validation, credit transfers, direct debits, recalls, reversals, status reports and bank statements."
+description = "Guides for SEPA payment files in Rust: IBAN and BIC validation, credit transfers, direct debits, recalls, reversals, status reports, bank statements and reconciliation."
 sort_by = "weight"
 template = "section.html"
 page_template = "page.html"

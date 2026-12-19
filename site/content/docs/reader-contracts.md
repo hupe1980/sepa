@@ -1,7 +1,7 @@
 +++
 title = "Reader contracts"
-description = "Strict identity, finite intake limits and faithful monetary observations."
-weight = 12
+description = "How the sepa crate reads pain.002 and camt bank files safely in Rust: strict message identity, parse limits against oversized input, and amounts that are never guessed."
+weight = 13
 +++
 
 ## Strict identity

@@ -1,7 +1,7 @@
 +++
 title = "Postal addresses"
-description = "The library's structured and hybrid postal-address scope and applicable EPC guidance."
-weight = 9
+description = "Structured and hybrid ISO 20022 postal addresses (PstlAdr) for SEPA payments in Rust: what the EPC requires, and how the sepa crate checks town and country."
+weight = 10
 +++
 
 Address presence depends on scheme, participants and legal case. Schema

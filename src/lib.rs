@@ -15,6 +15,7 @@
 //! - **camt.052 parser** ([`camt052`]) — Bank-to-Customer Report (intraday)
 //! - **camt.053 parser** ([`camt053`]) — Bank-to-Customer Statement (end-of-day)
 //! - **camt.054 parser** ([`camt054`]) — Bank-to-Customer Notification, returns
+//! - **Reconciliation keys** ([`reconcile`]) — one reference vocabulary and matcher for every reader
 //! - **EPC field validation** ([`validate`]) — the rules the XSD does not enforce
 //! - **SEPA character set** ([`charset`]) — validation and transliteration
 //! - **Typed dates** ([`date`]) — [`IsoDate`] / [`IsoDateTime`] for every date field
@@ -76,7 +77,8 @@
 //! | ISO 20022 pain.008 | [`pain008`] | SEPA Direct Debit (CORE + B2B) |
 //! | ISO 20022 pain.007 | [`pain007`] | SEPA Direct Debit reversal |
 //! | ISO 20022 pain.002 | [`pain002`] | Payment Status Report |
-//! | DK Anlage 3 V3.9 | [`pain002`] | DK-profile Verification of Payee outcomes |
+//! | DK Anlage 3 V26.11 | [`pain002`] | DK-profile Verification of Payee outcomes |
+//! | DK Anlage 3 V26.11 | [`reconcile`] | Which references a German bank allocates |
 //! | ISO 20022 camt.052 | [`camt052`] | Bank-to-Customer Report (intraday) |
 //! | ISO 20022 camt.053 | [`camt053`] | Bank-to-Customer Statement |
 //! | ISO 20022 camt.054 | [`camt054`] | Payment notifications |
@@ -269,6 +271,31 @@
 //! a submission refused outright carries its reason at group level with no
 //! transaction blocks to inspect at all.
 //!
+//! ## Matching reports to your payments
+//!
+//! A status report, a statement line and a recall answer all name the
+//! original transaction with the same keys. Every reader exposes them as one
+//! [`TransactionRefs`] (end-to-end id, UETR, instruction id, mandate, the
+//! banks' own references) and one [`Remittance`] (free text and structured
+//! creditor references), so one routine matches all of them:
+//!
+//! ```
+//! use sepa::{RefKey, RefMatch, TransactionRefs};
+//!
+//! fn find<'a>(mine: &'a [TransactionRefs], reported: &TransactionRefs) -> Option<&'a TransactionRefs> {
+//!     mine.iter().find(|candidate| reported.matches(candidate).is_match())
+//! }
+//!
+//! let open_items = [TransactionRefs::default().with(RefKey::EndToEndId, "INV-7")];
+//! let reported = TransactionRefs::default().with(RefKey::EndToEndId, "INV-7");
+//! assert!(find(&open_items, &reported).is_some());
+//! assert_eq!(reported.matches(&open_items[0]), RefMatch::Matched(RefKey::EndToEndId));
+//! ```
+//!
+//! [`TransactionRefs::matches`] compares only the keys both sides carry and
+//! reports a contradiction as a [`RefMatch::Conflict`] rather than resolving it
+//! by priority. Which keys a bank fills is its choice; see [`reconcile`].
+//!
 //! [`EntryDetail::signed_ct`]: camt::EntryDetail::signed_ct
 //! [`CashEntry::details_reconcile`]: camt::CashEntry::details_reconcile
 //! [`CashEntry::booking_date`]: camt::CashEntry::booking_date
@@ -319,6 +346,7 @@ mod site_doctests {
     guide!(Recalls, "../site/content/docs/recalls.md");
     guide!(StatusReports, "../site/content/docs/status-reports.md");
     guide!(BankStatements, "../site/content/docs/bank-statements.md");
+    guide!(Reconciliation, "../site/content/docs/reconciliation.md");
     guide!(Addresses, "../site/content/docs/addresses.md");
     guide!(Validation, "../site/content/docs/validation.md");
     guide!(SchemaVersions, "../site/content/docs/schema-versions.md");
@@ -345,6 +373,7 @@ pub mod pain007;
 pub mod pain008;
 pub mod party;
 pub mod purpose;
+pub mod reconcile;
 pub mod reference;
 pub mod validate;
 mod xml;
@@ -406,6 +435,7 @@ pub use pain008::{
 };
 pub use party::{IdentifierKind, Party, PartyIdentifier};
 pub use purpose::{CategoryPurpose, Purpose, PurposeCodeError};
+pub use reconcile::{CreditorReference, RefKey, RefMatch, Remittance, TransactionRefs};
 pub use reference::{RemittanceInfo, RfReference, RfReferenceError};
 pub use validate::{
     BuildError, CharsetPolicy, Location, UnknownSchema, ValidationError, WriteError,

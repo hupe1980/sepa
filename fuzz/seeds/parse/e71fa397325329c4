@@ -1,0 +1,19 @@
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.002.001.10">
+//!   <CstmrPmtStsRpt>
+//!     <GrpHdr><MsgId>M</MsgId><CreDtTm>2026-07-14T10:00:00</CreDtTm></GrpHdr>
+//!     <OrgnlGrpInfAndSts><OrgnlMsgId>DD-1</OrgnlMsgId></OrgnlGrpInfAndSts>
+//!     <OrgnlPmtInfAndSts>
+//!       <OrgnlPmtInfId>PMT-1</OrgnlPmtInfId>
+//!       <TxInfAndSts>
+//!         <OrgnlEndToEndId>INV-7</OrgnlEndToEndId>
+//!         <TxSts>RJCT</TxSts>
+//!         <StsRsnInf><Rsn><Cd>MD01</Cd></Rsn></StsRsnInf>
+//!         <OrgnlTxRef>
+//!           <ReqdColltnDt>2026-07-20</ReqdColltnDt>
+//!           <MndtRltdInf><MndtId>MND-42</MndtId></MndtRltdInf>
+//!           <RmtInf><Ustrd>Invoice 7</Ustrd></RmtInf>
+//!         </OrgnlTxRef>
+//!       </TxInfAndSts>
+//!     </OrgnlPmtInfAndSts>
+//!   </CstmrPmtStsRpt>
+//! </Document>
